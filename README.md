@@ -54,7 +54,7 @@ Medido con `clipazo-consola banco` a 1080p en un portátil con Ryzen 7 8845HS y 
 La cinta va aparte y pesa lo que digan su duración y los Mbps: dos minutos a 30 Mbps son 450 MB. En un menú o un
 lobby pesa cerca de un tercio menos, porque una imagen quieta no necesita más. Después de un rato quieto, la acción puede ir
 hasta 1,5 veces los Mbps elegidos, y la cinta pesar eso mismo. Con la ventana tapada por el juego, la interfaz no gasta procesador.
-Con la ventana delante y la portada reproduciendo videos son cerca de 1 % y 210 MB; al cerrarla se libera todo.
+Con la ventana delante y la portada reproduciendo videos son entre 1 y 2 % y 210 MB; al cerrarla se libera todo.
 
 Lo que comprime cada opción de ese portátil a 1080p, y lo que gasta el motor capturando la pantalla a 120 fps:
 
