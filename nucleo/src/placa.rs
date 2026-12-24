@@ -87,7 +87,7 @@ fn forma(x: f32, y: f32, w: f32, h: f32, s: f32) -> f32 {
     caja.max(punta)
 }
 
-fn redonda(x: f32, y: f32, lado: f32, r: f32) -> f32 {
+pub(crate) fn redonda(x: f32, y: f32, lado: f32, r: f32) -> f32 {
     let (qx, qy) = ((x - lado / 2.0).abs() - lado / 2.0 + r, (y - lado / 2.0).abs() - lado / 2.0 + r);
     qx.max(0.0).hypot(qy.max(0.0)) + qx.max(qy).min(0.0) - r
 }

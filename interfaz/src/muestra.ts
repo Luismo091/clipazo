@@ -51,6 +51,7 @@ let ajustes: Ajustes = {
   sonido: { aviso: 0.7 },
   en_juego: { aviso: true, lugar: 'centro' },
   compartir: { copiar: false, discord_mb: 20 },
+  marca: { activa: false, texto: '', lugar: 'abajo-derecha', fuerza: 0.6 },
   apariencia: { tema: 'negro', acento: 'brasa' },
 };
 /** Dibujos propios: los logos de verdad salen de los juegos instalados. */

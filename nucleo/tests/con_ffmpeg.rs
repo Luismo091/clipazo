@@ -119,7 +119,7 @@ fn la_exportacion_respeta_forma_texto_y_peso() {
     // Caracteres que rompen un filtro si no se tratan bien.
     let texto = "¡100% real: 'gg', [ñ]; {x}\\n!";
     std::fs::write(d.join("texto.txt"), texto).unwrap();
-    let base = Pedido { ini: 2.0, fin: 8.0, formato: Formato::Completo, texto: String::new(), equipo: 1.0, microfono: 1.0, max_mb: None };
+    let base = Pedido { ini: 2.0, fin: 8.0, formato: Formato::Completo, texto: String::new(), equipo: 1.0, microfono: 1.0, max_mb: None, marca: false };
 
     correr("ffmpeg", &cortar(&base, e.archivo, destino).iter().map(String::as_str).collect::<Vec<_>>());
     assert_eq!(dato(&salida, "a", "codec_name").lines().count(), 3);

@@ -58,14 +58,18 @@ pub fn aprender(juego: &str, ruta: &str) -> Result<bool> {
         return Ok(false);
     }
     let (rgba, lado) = recortar(&unsafe { icono(ruta)? }, LADO).context("el icono está vacío")?;
+    std::fs::create_dir_all(destino.parent().context("ruta no válida")?)?;
+    std::fs::write(destino, png(&rgba, lado, lado)?)?;
+    Ok(true)
+}
+
+pub(crate) fn png(rgba: &[u8], ancho: usize, alto: usize) -> Result<Vec<u8>> {
     let mut png = Vec::new();
-    let mut c = png::Encoder::new(&mut png, lado as u32, lado as u32);
+    let mut c = png::Encoder::new(&mut png, ancho as u32, alto as u32);
     c.set_color(png::ColorType::Rgba);
     c.set_depth(png::BitDepth::Eight);
-    c.write_header()?.write_image_data(&rgba)?;
-    std::fs::create_dir_all(destino.parent().context("ruta no válida")?)?;
-    std::fs::write(destino, png)?;
-    Ok(true)
+    c.write_header()?.write_image_data(rgba)?;
+    Ok(png)
 }
 
 /// Busca los logos que faltan entre los juegos que Windows ya conoce en este equipo.

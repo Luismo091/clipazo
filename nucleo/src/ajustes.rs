@@ -12,6 +12,7 @@ pub struct Ajustes {
     pub sonido: Sonido,
     pub en_juego: EnJuego,
     pub compartir: Compartir,
+    pub marca: MarcaDeAgua,
     pub edicion: Edicion,
     pub apariencia: Apariencia,
 }
@@ -64,6 +65,33 @@ pub struct Compartir {
 impl Default for Compartir {
     fn default() -> Self {
         Self { copiar: false, discord_mb: 20 }
+    }
+}
+
+/// El logo y tu nombre en una esquina de lo que compartes.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct MarcaDeAgua {
+    pub activa: bool,
+    /// Tu nick. Vacío dice Clipazo.
+    pub texto: String,
+    pub lugar: Esquina,
+    /// Cuánto se nota, de 0.2 a 1.
+    pub fuerza: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Esquina {
+    ArribaIzquierda,
+    ArribaDerecha,
+    AbajoIzquierda,
+    AbajoDerecha,
+}
+
+impl Default for MarcaDeAgua {
+    fn default() -> Self {
+        Self { activa: false, texto: String::new(), lugar: Esquina::AbajoDerecha, fuerza: 0.6 }
     }
 }
 
@@ -197,6 +225,8 @@ impl Ajustes {
         a.captura.fps = a.captura.fps.clamp(24, 240);
         a.captura.mbps = a.captura.mbps.clamp(2, 200);
         a.compartir.discord_mb = a.compartir.discord_mb.clamp(5, 1000);
+        a.marca.texto = a.marca.texto.trim().chars().filter(|c| !c.is_control()).take(24).collect();
+        a.marca.fuerza = a.marca.fuerza.clamp(0.2, 1.0);
         self
     }
 
@@ -220,6 +250,18 @@ mod pruebas {
         let a = Ajustes::leer("[captura]\nmemoria = 20\nclip = 90\nfps = 500").unwrap();
         assert_eq!((a.captura.memoria, a.captura.clip, a.captura.fps), (20, 20, 240));
         assert_eq!(a.atajos.guardar, "F8");
+    }
+
+    #[test]
+    fn la_marca_de_agua_empieza_apagada_y_se_lee_como_se_escribio() {
+        // Un archivo anterior a la marca no la trae.
+        assert!(!Ajustes::leer("[compartir]\ncopiar = true").unwrap().marca.activa);
+        let marca = MarcaDeAgua { activa: true, texto: "ñandú_33".into(), lugar: Esquina::ArribaIzquierda, fuerza: 0.5 };
+        let a = Ajustes { marca, ..Default::default() };
+        assert!(a.escribir().contains("lugar = \"arriba-izquierda\""));
+        assert_eq!(Ajustes::leer(&a.escribir()).unwrap(), a);
+        let m = Ajustes::leer(&format!("[marca]\ntexto = \"  {}\"\nfuerza = 9", "a".repeat(40))).unwrap().marca;
+        assert_eq!((m.texto.len(), m.fuerza), (24, 1.0));
     }
 
     #[test]

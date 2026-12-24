@@ -1,4 +1,5 @@
 export type Formato = 'completo' | 'vertical' | 'cuadrado';
+export type Esquina = 'arriba-izquierda' | 'arriba-derecha' | 'abajo-izquierda' | 'abajo-derecha';
 export type TipoMomento = 'voz' | 'juego' | 'marca';
 
 export interface Clip {
@@ -19,6 +20,8 @@ export interface Clip {
   momentos: { t: number; tipo: TipoMomento; fuerza: number }[];
   /** Volumen del juego y de la voz: 240 puntos, de `0` a `z`. */
   onda?: { juego: string; voz: string };
+  /** Ya lleva la marca de agua en la imagen. */
+  marcado?: boolean;
 }
 
 export interface Ajustes {
@@ -52,6 +55,8 @@ export interface Ajustes {
   /** El aviso que sale sobre el juego. */
   en_juego: { aviso: boolean; lugar: 'izquierda' | 'centro' | 'derecha' };
   compartir: { copiar: boolean; discord_mb: number };
+  /** La marca de agua. `fuerza` va de 0.2 a 1. */
+  marca: { activa: boolean; texto: string; lugar: Esquina; fuerza: number };
   apariencia: { tema: string; acento: string };
 }
 
@@ -88,6 +93,8 @@ export interface Pedido {
   equipo: number;
   microfono: number;
   max_mb: number | null;
+  /** Solo se pone si además está encendida en los ajustes. */
+  marca: boolean;
 }
 
 export type Evento =

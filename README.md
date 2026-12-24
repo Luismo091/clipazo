@@ -12,6 +12,8 @@ minutos ya comprimidos en la RAM y, cuando algo bueno pasa, los guarda sin recod
 - **Clips automáticos:** aprende tu volumen y tu tono normales de voz y guarda cuando gritas, te ríes o celebras.
 - **Línea de reacciones:** cada clip muestra dónde sonó el juego, dónde hablaste y dónde reaccionaste.
 - **Compartir rápido:** copia el clip al portapapeles, lo deja liviano para Discord o lo pasa a vertical sin abrir el editor.
+- **Marca de agua (opcional):** tu nick y el logo en la esquina que elijas al exportar, en Discord, en vertical y en los edits.
+  Copiar siempre entrega el original.
 - **Hasta 4K y 240 fps**, según lo que aguanten tu pantalla y tu tarjeta gráfica.
 - **Edits automáticos (opcional):** corta el tiempo muerto, pone cámara lenta en la mejor jugada,
   acerca la imagen en cada reacción y baja el juego cuando hablas.

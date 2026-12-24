@@ -191,6 +191,7 @@ pub fn guardar(
         pistas: 3,
         momentos: marcas,
         onda: Some(onda),
+        marcado: false,
     };
     escribir_ficha(&ruta, &ficha)?;
     Ok(Guardado { ruta, segundos, bytes, tardo_ms: reloj.elapsed().as_millis() })

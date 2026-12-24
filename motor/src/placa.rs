@@ -228,6 +228,12 @@ impl Drop for Lienzo {
     }
 }
 
+/// Un texto suelto con la letra fuerte de la interfaz.
+pub(crate) fn letrero(t: &str, tamano: f32) -> Mascara {
+    letras();
+    unsafe { texto(t, tamano, true) }.unwrap_or_default()
+}
+
 /// Dibuja el texto cuatro veces más grande y lo reduce: queda más limpio que el suavizado de Windows.
 unsafe fn texto(t: &str, tamano: f32, fuerte: bool) -> Result<Mascara> {
     const N: usize = 4;
