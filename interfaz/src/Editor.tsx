@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { api } from './api';
-import { Fijar, MOMENTO } from './Iconos';
+import { Rango } from './Controles';
+import { Fijar, Icono, Marca, MOMENTO, Play, Visto } from './Iconos';
+import { seguir } from './Luz';
+import { yaHecha } from './miniaturas';
 import type { Clip, Formato } from './tipos';
-import { fino, hora, limitar, mbPorSegundo, nombre, num, peso, reloj } from './util';
+import { fino, hace, limitar, mbPorSegundo, nombre, num, peso, reloj } from './util';
 
 interface Props {
   clip: Clip;
@@ -10,6 +13,7 @@ interface Props {
   editarClip: (ruta: string, cambio: { titulo?: string; fijado?: boolean }) => void;
   borrar: () => void;
   fallo: (e: unknown) => void;
+  exportado: (ruta: string) => void;
   abrirEdit: (ruta: string) => Promise<void>;
 }
 
@@ -52,7 +56,7 @@ function Tira({ clip }: { clip: Clip }) {
   return <canvas ref={ref} width={1200} height={96} aria-hidden="true" />;
 }
 
-export function Editor({ clip: c, volver, editarClip, borrar, fallo, abrirEdit }: Props) {
+export function Editor({ clip: c, volver, editarClip, borrar, fallo, exportado, abrirEdit }: Props) {
   const seg = c.segundos;
   const video = useRef<HTMLVideoElement>(null);
   const [titulo, setTitulo] = useState(c.titulo);
@@ -74,7 +78,9 @@ export function Editor({ clip: c, volver, editarClip, borrar, fallo, abrirEdit }
   // Al soltar el video se libera el archivo, para poder eliminarlo o moverlo.
   useEffect(() => {
     const v = video.current!;
+    const apagar = seguir(v);
     return () => {
+      apagar();
       v.removeAttribute('src');
       v.load();
     };
@@ -132,9 +138,42 @@ export function Editor({ clip: c, volver, editarClip, borrar, fallo, abrirEdit }
   };
   const exportar = () =>
     trabajar('exportar', async () => {
-      await api.exportar(c.ruta, { ini, fin, formato, texto, equipo: vol(equipo), microfono: vol(micro), max_mb: liviano ? DISCORD_MB : null });
+      const salida = await api.exportar(c.ruta, { ini, fin, formato, texto, equipo: vol(equipo), microfono: vol(micro), max_mb: liviano ? DISCORD_MB : null });
       setListo(true);
+      exportado(salida);
     });
+
+  const teclas = useRef<(e: KeyboardEvent) => void>(() => {});
+  teclas.current = (e) => {
+    const en = e.target as HTMLElement;
+    const escribe = en instanceof HTMLInputElement && en.type !== 'range';
+    if (escribe || e.ctrlKey || e.altKey || e.metaKey) return;
+    // Un control enfocado conserva sus propias teclas.
+    if (en instanceof HTMLInputElement && e.key.startsWith('Arrow')) return;
+    if (en instanceof HTMLButtonElement && (e.key === ' ' || e.key === 'Enter')) return;
+    const paso = e.shiftKey ? 1 : 5;
+    const hacer: Record<string, () => void> = {
+      ' ': reproducir,
+      k: reproducir,
+      ArrowLeft: () => saltar(pos - paso),
+      ArrowRight: () => saltar(pos + paso),
+      ',': () => saltar(pos - 1 / c.fps),
+      '.': () => saltar(pos + 1 / c.fps),
+      i: () => setIni(limitar(pos, 0, fin - 1)),
+      o: () => setFin(limitar(pos, ini + 1, seg)),
+      Delete: () => !ocupado && borrar(),
+      Escape: volver,
+    };
+    const h = hacer[e.key.length === 1 ? e.key.toLowerCase() : e.key];
+    if (!h) return;
+    e.preventDefault();
+    h();
+  };
+  useEffect(() => {
+    const oir = (e: KeyboardEvent) => teclas.current(e);
+    addEventListener('keydown', oir);
+    return () => removeEventListener('keydown', oir);
+  }, []);
 
   const pc = (t: number) => `${(t / seg) * 100}%`;
   const salto = [1, 2, 5, 10, 15, 30, 60].find((n) => seg / n <= 7) ?? 120;
@@ -145,18 +184,18 @@ export function Editor({ clip: c, volver, editarClip, borrar, fallo, abrirEdit }
   return (
     <main class="editor">
       <div class="izq col">
-        <div class="fila" style={{ flexWrap: 'nowrap' }}>
-          <button class="icono panel" aria-label="Volver a la biblioteca" onClick={volver}><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M17 10H4M9 4L3.5 10L9 16" /></svg></button>
+        <div class="fila cabecera">
+          <button class="icono borde" aria-label="Volver a tus clips" title="Volver (Esc)" onClick={volver}><Icono de="volver" /></button>
           <div class="crece">
             <input class="titulo" type="text" aria-label="Nombre del clip" maxLength={120} placeholder={nombre(c)} value={titulo} onInput={(e) => setTitulo(e.currentTarget.value)} onBlur={() => titulo.trim() !== c.titulo && editarClip(c.ruta, { titulo: titulo.trim() })} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />
-            <div class="sua">{c.juego}, {hora(c.fecha)}{c.automatico && ', automático'}</div>
+            <div class="sua">{c.juego}, {hace(c.fecha).toLowerCase()}{c.automatico && ', automático'}</div>
           </div>
           <button class="icono" aria-pressed={c.fijado} aria-label={c.fijado ? 'Quitar de fijados' : 'Fijar'} onClick={() => editarClip(c.ruta, { fijado: !c.fijado })}><Fijar on={c.fijado} /></button>
-          <button class="icono" aria-label="Eliminar clip" disabled={!!ocupado} onClick={borrar}><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5H17M8 5V2.5H12V5M5 5L6 17.5H14L15 5M8.4 8.5V14M11.6 8.5V14" /></svg></button>
+          <button class="icono" aria-label="Eliminar clip" title="Eliminar (Supr)" disabled={!!ocupado} onClick={borrar}><Icono de="borrar" /></button>
         </div>
         <div class="pantalla">
           <div class="toma" style={{ aspectRatio: razon }}>
-            <video ref={video} src={api.video(c.ruta)} preload="auto" muted={mudos} onPlay={() => setCorre(true)} onPause={() => setCorre(false)} onError={() => fallo('No se pudo abrir el video de este clip')} onClick={reproducir} />
+            <video ref={video} src={api.video(c.ruta)} poster={yaHecha(c)} preload="auto" muted={mudos} onPlay={() => setCorre(true)} onPause={() => setCorre(false)} onError={() => fallo('No se pudo abrir el video de este clip')} onClick={reproducir} />
             {texto.trim() && <div class="rotulo"><span>{texto}</span></div>}
           </div>
         </div>
@@ -164,11 +203,11 @@ export function Editor({ clip: c, volver, editarClip, borrar, fallo, abrirEdit }
           <div class="mandos">
             <span><strong>{fino(pos)}</strong> <span class="sua">de {fino(seg)}</span></span>
             <div class="fila">
-              <button aria-label="Retroceder 5 segundos" onClick={() => saltar(pos - 5)}>−5 s</button>
-              <button class="play" aria-label={corre ? 'Pausar' : 'Reproducir'} onClick={reproducir}><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d={corre ? 'M5 3H8.5V17H5ZM11.5 3H15V17H11.5Z' : 'M6 3L17 10L6 17Z'} fill="currentColor" /></svg></button>
-              <button aria-label="Avanzar 5 segundos" onClick={() => saltar(pos + 5)}>+5 s</button>
+              <button class="borde" aria-label="Retroceder 5 segundos" title="Flecha izquierda" onClick={() => saltar(pos - 5)}>−5 s</button>
+              <button class="play" aria-label={corre ? 'Pausar' : 'Reproducir'} title="Espacio" onClick={reproducir}><Play corre={corre} /></button>
+              <button class="borde" aria-label="Avanzar 5 segundos" title="Flecha derecha" onClick={() => saltar(pos + 5)}>+5 s</button>
             </div>
-            <div>{c.momentos.length > 0 && <button class="borde" onClick={recortar}>Recortar a la jugada</button>}</div>
+            <div>{c.momentos.length > 0 && <button class="borde" onClick={recortar}><Icono de="tijera" lado={18} />Recortar a la jugada</button>}</div>
           </div>
           <div class="pista">
             <div class="regla">
@@ -177,7 +216,7 @@ export function Editor({ clip: c, volver, editarClip, borrar, fallo, abrirEdit }
             </div>
             {c.momentos.length > 0 && (
               <div class="marcas">
-                {c.momentos.map((m, i) => <button key={i} class="icono" style={{ left: pc(m.t) }} title={MOMENTO[m.tipo][0]} aria-label={`${MOMENTO[m.tipo][0]} en ${reloj(m.t)}`} onClick={() => saltar(m.t)}><svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="12.5" /><path d={MOMENTO[m.tipo][1]} /></svg></button>)}
+                {c.momentos.map((m, i) => <button key={i} style={{ left: pc(m.t) }} title={MOMENTO[m.tipo][0]} aria-label={`${MOMENTO[m.tipo][0]} en ${reloj(m.t)}`} onClick={() => saltar(m.t)}><Marca tipo={m.tipo} /></button>)}
               </div>
             )}
             <div class="tira">
@@ -196,7 +235,7 @@ export function Editor({ clip: c, volver, editarClip, borrar, fallo, abrirEdit }
       <aside class="panel col">
         {c.pistas >= 3 && (
           <>
-            <button class="borde" disabled={!!ocupado} onClick={() => trabajar('edit', async () => abrirEdit(await api.crearEdit(c.ruta)))}>{ocupado === 'edit' ? 'Creando el edit…' : 'Crear edit automático'}</button>
+            <button class={`borde magia ${ocupado === 'edit' ? 'trabaja' : ''}`} disabled={!!ocupado} onClick={() => trabajar('edit', async () => abrirEdit(await api.crearEdit(c.ruta)))}><Icono de="magia" />{ocupado === 'edit' ? 'Creando el edit…' : 'Crear edit automático'}</button>
             <span class="sua" style={{ fontSize: 14 }}>Cortes, cámara lenta y acercamientos según tus reacciones. El original no se toca.</span>
           </>
         )}
@@ -209,16 +248,18 @@ export function Editor({ clip: c, volver, editarClip, borrar, fallo, abrirEdit }
         {pistas.map(([label, p, poner]) => (
           <div key={label} class="volumen">
             <span>{label}</span>
-            <input type="range" aria-label={`Volumen: ${label}`} min={0} max={100} value={p.mudo ? 0 : p.vol} onInput={(e) => poner({ vol: +e.currentTarget.value, mudo: false })} />
-            <button class="icono" aria-pressed={p.mudo} aria-label={`${p.mudo ? 'Activar' : 'Silenciar'}: ${label}`} onClick={() => poner({ ...p, mudo: !p.mudo })}><svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><path d="M3 8.5H6.5L11 4.5V17.5L6.5 13.5H3Z" fill="currentColor" /><path d={p.mudo ? 'M14 8.5L19 13.5M19 8.5L14 13.5' : 'M14 8.5C15.3 10 15.3 12 14 13.5M16.6 6.2C19.4 9 19.4 13 16.6 15.8'} /></svg></button>
+            <Rango aria-label={`Volumen: ${label}`} min={0} max={100} value={p.mudo ? 0 : p.vol} onInput={(e) => poner({ vol: +e.currentTarget.value, mudo: false })} />
+            <button class="icono" aria-pressed={p.mudo} aria-label={`${p.mudo ? 'Activar' : 'Silenciar'}: ${label}`} onClick={() => poner({ ...p, mudo: !p.mudo })}><Icono de={p.mudo ? 'mudo' : 'sonido'} /></button>
           </div>
         ))}
         {(vol(equipo) !== 1 || vol(micro) !== 1) && !mudos && <span class="sua" style={{ fontSize: 14 }}>Estos volúmenes se aplican al exportar.</span>}
         <h2>Guardar como</h2>
         <button class="borde destino" aria-pressed={!liviano} onClick={() => setLiviano(false)}>Calidad original<span class="sua">{intacto ? 'Corta sin recodificar. Puede empezar hasta 1 s antes.' : 'Se vuelve a codificar en la tarjeta gráfica.'}</span></button>
         <button class="borde destino" aria-pressed={liviano} onClick={() => setLiviano(true)}>Liviano para Discord<span class="sua">Se ajusta para pesar menos de {DISCORD_MB} MB.</span></button>
+        <div class="cierre col">
         <div class="pie"><span>Dura {num(dura, 1)} s</span><strong style={{ color: 'var(--txt)' }}>{liviano ? `menos de ${DISCORD_MB} MB` : `cerca de ${peso(crudo)}`}</strong></div>
-        <button class="principal" disabled={!!ocupado} onClick={exportar}>{ocupado === 'exportar' ? 'Exportando…' : listo ? 'Listo, pégalo donde quieras' : 'Exportar y copiar'}</button>
+        <button class={`principal ${ocupado === 'exportar' ? 'trabaja' : listo ? 'listo' : ''}`} disabled={!!ocupado} onClick={exportar}>{listo && !ocupado && <Visto />}{ocupado === 'exportar' ? 'Exportando…' : listo ? 'Copiado' : 'Exportar y copiar'}</button>
+        </div>
       </aside>
     </main>
   );

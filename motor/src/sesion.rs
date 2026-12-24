@@ -65,8 +65,8 @@ impl Sesion {
         // Un poco más de lo pedido, porque los clips empiezan en un cuadro clave.
         let largo = (a.captura.memoria as i64 + 1) * SEGUNDO;
         let cintas = Arc::new(Mutex::new(Cintas {
-            video: Cinta::nueva(largo),
-            audio: std::array::from_fn(|_| Cinta::nueva(largo + SEGUNDO)),
+            video: Cinta::nueva(largo, 2 << 20),
+            audio: std::array::from_fn(|_| Cinta::nueva(largo + SEGUNDO, 256 << 10)),
             config_aac: vec![],
             sps: vec![],
             pps: vec![],

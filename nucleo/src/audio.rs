@@ -11,6 +11,67 @@ const TOLERANCIA: i64 = HZ / 50;
 
 pub type Muestra = [f32; 2];
 
+/// Un desfase mayor entre la marca y el momento en que llegó el sonido no es creíble.
+const CREIBLE: i64 = SEGUNDO / 2;
+
+/// Corrige controladores que marcan el sonido con un reloj propio.
+///
+/// Algunos audífonos USB lo fechan años en el futuro. Sus marcas avanzan parejas,
+/// así que alcanza con descubrir la diferencia una vez y restarla siempre.
+#[derive(Default)]
+pub struct Marcas {
+    ajuste: Option<i64>,
+}
+
+impl Marcas {
+    /// `dura` es el largo del trozo recibido; todo en unidades de 100 ns.
+    pub fn corregir(&mut self, marca: i64, ahora: i64, dura: i64) -> i64 {
+        let llegada = ahora - dura;
+        if marca == 0 {
+            return llegada;
+        }
+        let pts = marca.saturating_add(self.ajuste.unwrap_or(0));
+        if llegada.saturating_sub(pts).saturating_abs() <= CREIBLE {
+            return pts;
+        }
+        self.ajuste = Some(llegada - marca);
+        llegada
+    }
+}
+
+/// Baja cualquier cantidad de canales a estéreo sin perder volumen.
+/// Windows, al convertir de 7.1, resta unos 13 dB aunque solo suenen los dos frontales.
+pub fn a_estereo(datos: &[f32], canales: usize, mascara: u32) -> Vec<Muestra> {
+    if canales == 1 {
+        return datos.iter().map(|x| [*x, *x]).collect();
+    }
+    // Cuánto aporta cada canal a cada oído, según el orden que define Windows.
+    const APORTES: [[f32; 2]; 11] = [
+        [1.0, 0.0],
+        [0.0, 1.0],
+        [0.7, 0.7],
+        [0.0, 0.0],
+        [0.7, 0.0],
+        [0.0, 0.7],
+        [0.7, 0.0],
+        [0.0, 0.7],
+        [0.5, 0.5],
+        [0.7, 0.0],
+        [0.0, 0.7],
+    ];
+    let mut aporte: Vec<[f32; 2]> = (0..11).filter(|b| mascara & (1 << b) != 0).map(|b| APORTES[b]).collect();
+    if aporte.len() < canales {
+        aporte = APORTES[..2].to_vec();
+    }
+    datos
+        .chunks_exact(canales)
+        .map(|c| {
+            let s = c.iter().zip(&aporte).fold([0.0, 0.0], |s, (x, a)| [s[0] + x * a[0], s[1] + x * a[1]]);
+            [suave(s[0]), suave(s[1])]
+        })
+        .collect()
+}
+
 pub fn a_muestras(t: i64) -> i64 {
     (t as i128 * HZ as i128 / SEGUNDO as i128) as i64
 }
@@ -97,6 +158,40 @@ pub fn nivel_db(m: &[Muestra]) -> f32 {
 #[cfg(test)]
 mod pruebas {
     use super::*;
+
+    #[test]
+    fn corrige_un_reloj_36_anos_adelantado() {
+        let (mut m, mut f) = (Marcas::default(), Fuente::nueva(0));
+        let absurdo = 11_596_516_787_722_224;
+        for i in 0..100i64 {
+            let ahora = (i + 1) * SEGUNDO / 100 + (i % 3) * 20_000;
+            let pts = m.corregir(absurdo + i * SEGUNDO / 100, ahora, SEGUNDO / 100);
+            f.meter(pts, &[[0.5, 0.5]; 480]);
+        }
+        assert!(f.sacar(1000, 40_000).iter().all(|x| *x == [0.5, 0.5]));
+    }
+
+    #[test]
+    fn un_reloj_correcto_no_se_toca() {
+        let mut m = Marcas::default();
+        assert_eq!(m.corregir(5 * SEGUNDO, 5 * SEGUNDO + 300_000, 100_000), 5 * SEGUNDO);
+        // Tras suspender el equipo el reloj puede saltar: se vuelve a calcular.
+        assert_eq!(m.corregir(6 * SEGUNDO, 90 * SEGUNDO, 0), 90 * SEGUNDO);
+        assert_eq!(m.corregir(7 * SEGUNDO, 91 * SEGUNDO, 0), 91 * SEGUNDO);
+    }
+
+    #[test]
+    fn de_siete_uno_a_estereo_conserva_el_volumen() {
+        let mut c = [0.0f32; 8];
+        (c[0], c[1]) = (0.5, -0.25);
+        assert_eq!(a_estereo(&c, 8, 0x63f), [[0.5, -0.25]]);
+        c = [0.0; 8];
+        c[2] = 0.5;
+        assert_eq!(a_estereo(&c, 8, 0x63f), [[0.35, 0.35]]);
+        assert_eq!(a_estereo(&[0.5, 0.1], 2, 3), [[0.5, 0.1]]);
+        assert_eq!(a_estereo(&[0.5], 1, 4), [[0.5, 0.5]]);
+        assert_eq!(a_estereo(&[0.5, 0.1, 0.9, 0.9], 4, 0), [[0.5, 0.1]]);
+    }
 
     #[test]
     fn rellena_los_huecos_con_silencio() {

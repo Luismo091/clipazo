@@ -12,8 +12,7 @@
   "app": {
     "windows": [],
     "security": {
-      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; media-src asset: http://asset.localhost; connect-src ipc: http://ipc.localhost",
-      "assetProtocol": { "enable": true, "scope": [] }
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob: https://clips.localhost; media-src https://clips.localhost; connect-src ipc: http://ipc.localhost"
     }
   },
   "bundle": {

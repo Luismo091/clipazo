@@ -8,7 +8,6 @@ use crate::sesion::Cintas;
 use crate::ventanas::{ahora, iniciar_com};
 use anyhow::{bail, Context, Result};
 use clipazo_nucleo::ajustes::Captura as Ajustes;
-use clipazo_nucleo::cinta::Paquete;
 use clipazo_nucleo::SEGUNDO;
 use std::mem::ManuallyDrop;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -92,7 +91,7 @@ pub fn grabar(destino: Destino, a: &Ajustes, parar: &AtomicBool, cintas: Arc<Mut
                 if let Some(p) = cuadro.pps {
                     c.pps = p;
                 }
-                c.video.meter(Paquete { datos: cuadro.datos.into(), pts, clave: cuadro.clave });
+                c.video.meter(&cuadro.datos, pts, cuadro.clave);
             },
             move |e| avisa.lock().unwrap().fallo = Some(e),
         )?;
@@ -175,7 +174,10 @@ unsafe fn adaptador_de(monitor: HMONITOR) -> Result<(IDXGIAdapter1, LUID)> {
 
 unsafe fn crear_dispositivo(a: &IDXGIAdapter1) -> Result<(ID3D11Device, ID3D11DeviceContext)> {
     let (mut d, mut c) = (None, None);
-    let marcas = D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT;
+    let marcas = D3D11_CREATE_DEVICE_BGRA_SUPPORT
+        | D3D11_CREATE_DEVICE_VIDEO_SUPPORT
+        // El controlador de NVIDIA abre unos 20 hilos para dibujar; aquí no se dibuja nada.
+        | D3D11_CREATE_DEVICE_PREVENT_INTERNAL_THREADING_OPTIMIZATIONS;
     D3D11CreateDevice(
         a,
         D3D_DRIVER_TYPE_UNKNOWN,
@@ -210,6 +212,8 @@ struct Conversor {
     procesador: ID3D11VideoProcessor,
     salidas: Vec<(ID3D11Texture2D, ID3D11VideoProcessorOutputView)>,
     turno: usize,
+    /// Windows alterna entre muy pocas texturas: su vista se crea una vez y se reutiliza.
+    entradas: Vec<(ID3D11Texture2D, ID3D11VideoProcessorInputView)>,
 }
 
 impl Conversor {
@@ -250,10 +254,28 @@ impl Conversor {
             video.CreateVideoProcessorOutputView(&t, &enumerador, &desc, Some(&mut vista))?;
             salidas.push((t, vista.context("sin vista de salida")?));
         }
-        Ok(Self { video, contexto, enumerador, procesador, salidas, turno: 0 })
+        Ok(Self { video, contexto, enumerador, procesador, salidas, turno: 0, entradas: Vec::new() })
     }
 
     unsafe fn convertir(&mut self, entrada: &ID3D11Texture2D) -> Result<ID3D11Texture2D> {
+        let vista = match self.entradas.iter().find(|(t, _)| t == entrada) {
+            Some((_, v)) => v.clone(),
+            None => self.vista(entrada)?,
+        };
+        self.turno = (self.turno + 1) % self.salidas.len();
+        let (textura, salida) = &self.salidas[self.turno];
+        let mut flujo = [D3D11_VIDEO_PROCESSOR_STREAM {
+            Enable: true.into(),
+            pInputSurface: ManuallyDrop::new(Some(vista)),
+            ..Default::default()
+        }];
+        let r = self.contexto.VideoProcessorBlt(&self.procesador, salida, 0, &flujo);
+        ManuallyDrop::drop(&mut flujo[0].pInputSurface);
+        r?;
+        Ok(textura.clone())
+    }
+
+    unsafe fn vista(&mut self, entrada: &ID3D11Texture2D) -> Result<ID3D11VideoProcessorInputView> {
         let desc = D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC {
             FourCC: 0,
             ViewDimension: D3D11_VPIV_DIMENSION_TEXTURE2D,
@@ -261,17 +283,12 @@ impl Conversor {
         };
         let mut vista = None;
         self.video.CreateVideoProcessorInputView(entrada, &self.enumerador, &desc, Some(&mut vista))?;
-        self.turno = (self.turno + 1) % self.salidas.len();
-        let (textura, salida) = &self.salidas[self.turno];
-        let mut flujo = [D3D11_VIDEO_PROCESSOR_STREAM {
-            Enable: true.into(),
-            pInputSurface: ManuallyDrop::new(vista),
-            ..Default::default()
-        }];
-        let r = self.contexto.VideoProcessorBlt(&self.procesador, salida, 0, &flujo);
-        ManuallyDrop::drop(&mut flujo[0].pInputSurface);
-        r?;
-        Ok(textura.clone())
+        let vista = vista.context("sin vista de entrada")?;
+        if self.entradas.len() >= 4 {
+            self.entradas.clear();
+        }
+        self.entradas.push((entrada.clone(), vista.clone()));
+        Ok(vista)
     }
 }
 

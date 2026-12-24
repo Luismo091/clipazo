@@ -9,6 +9,7 @@ pub struct Ajustes {
     pub captura: Captura,
     pub atajos: Atajos,
     pub automatico: Automatico,
+    pub sonido: Sonido,
     pub edicion: Edicion,
     pub apariencia: Apariencia,
 }
@@ -20,9 +21,22 @@ pub struct Apariencia {
     pub acento: String,
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Sonido {
+    /// Volumen del aviso al guardar, de 0 (apagado) a 1.
+    pub aviso: f32,
+}
+
+impl Default for Sonido {
+    fn default() -> Self {
+        Self { aviso: 0.7 }
+    }
+}
+
 impl Default for Apariencia {
     fn default() -> Self {
-        Self { tema: "grafito".into(), acento: "brasa".into() }
+        Self { tema: "negro".into(), acento: "brasa".into() }
     }
 }
 

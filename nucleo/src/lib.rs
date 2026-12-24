@@ -2,6 +2,7 @@
 
 pub mod ajustes;
 pub mod audio;
+pub mod aviso;
 pub mod biblioteca;
 pub mod cinta;
 pub mod detector;

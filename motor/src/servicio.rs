@@ -1,9 +1,12 @@
 //! El motor en su propio hilo: vigila los juegos, atiende los atajos y guarda clips.
 //! La ventana le habla por un canal y puede cerrarse sin que la grabación se entere.
 
+use crate::aviso::sonar;
+use crate::uso::Uso;
 use crate::{carpeta, editor, guardar, preparar, ventanas, Destino, Sesion};
 use anyhow::{Context, Result};
 use clipazo_nucleo::ajustes::Ajustes;
+use clipazo_nucleo::aviso::Aviso as Tono;
 use clipazo_nucleo::detector::{Automatico, Momento, Tipo};
 use clipazo_nucleo::juegos::{perfil, Perfil};
 use clipazo_nucleo::{a_segundos, de_segundos, teclas, SEGUNDO};
@@ -12,14 +15,13 @@ use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use windows::Win32::Foundation::HWND;
-use windows::Win32::System::Diagnostics::Debug::MessageBeep;
 use windows::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, UnregisterHotKey, HOT_KEY_MODIFIERS, MOD_NOREPEAT};
-use windows::Win32::UI::WindowsAndMessaging::{GetMessageW, IsWindow, SetTimer, MB_OK, MSG, WM_HOTKEY, WM_TIMER};
+use windows::Win32::UI::WindowsAndMessaging::{GetMessageW, IsWindow, SetTimer, MSG, WM_HOTKEY, WM_TIMER};
 
 const GUARDAR: i32 = 1;
 const MARCAR: i32 = 2;
 /// Barras que dibuja la cinta.
-const BARRAS: i64 = 80;
+const BARRAS: i64 = 160;
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(tag = "tipo", content = "dato", rename_all = "lowercase")]
@@ -42,6 +44,9 @@ pub struct Estado {
     /// Volumen de 0 a 1, del más viejo al más nuevo.
     pub barras: Vec<f32>,
     pub perdidos: u64,
+    /// Lo que gasta Clipazo ahora mismo, sin contar la ventana.
+    pub cpu: f32,
+    pub ram_total_mb: f64,
     /// Un atajo ocupado, por ejemplo.
     pub aviso: Option<String>,
 }
@@ -59,6 +64,7 @@ struct Visible {
     actual: Option<(String, Cintas)>,
     aviso: Option<String>,
     memoria: u32,
+    uso: Uso,
 }
 
 #[derive(Clone)]
@@ -92,8 +98,9 @@ impl Servicio {
     }
 
     pub fn estado(&self) -> Estado {
-        let v = self.visible.lock().unwrap();
-        let mut e = Estado { aviso: v.aviso.clone(), barras: vec![0.0; BARRAS as usize], ..Default::default() };
+        let mut v = self.visible.lock().unwrap();
+        let (cpu, ram_total_mb) = v.uso.medir();
+        let mut e = Estado { cpu, ram_total_mb, aviso: v.aviso.clone(), barras: vec![0.0; BARRAS as usize], ..Default::default() };
         let Some((juego, cintas)) = &v.actual else { return e };
         let c = cintas.lock().unwrap();
         e.juego = Some(juego.clone());
@@ -191,7 +198,7 @@ impl Vigia {
             }
         }
         // Mirar qué ventana hay al frente una vez por segundo alcanza.
-        if self.vuelta % 4 != 0 {
+        if !self.vuelta.is_multiple_of(4) {
             return;
         }
         match &self.partida {
@@ -276,21 +283,25 @@ impl Vigia {
     fn marcar(&mut self) {
         if let Some(p) = &mut self.partida {
             p.auto.sumar(Momento { pts: ventanas::ahora(), tipo: Tipo::Marca, fuerza: 1.0 });
+            sonar(Tono::Marca, self.ajustes.sonido.aviso);
         }
     }
 
     /// Guarda en otro hilo para no perder ninguna tecla.
     fn lanzar(&self, tramo: (i64, i64), momentos: Vec<Momento>, automatico: bool) {
         let Some(p) = &self.partida else {
+            sonar(Tono::Error, self.ajustes.sonido.aviso);
             (self.avisar)(Evento::Error("Todavía no hay ningún juego grabándose".into()));
             return;
         };
         let cintas = p.sesion.cintas.clone();
         let (carpeta, juego) = (carpeta(&self.ajustes), p.perfil.nombre.clone());
         let (edits, avisar) = (self.edits_tx.clone(), self.avisar.clone());
+        let volumen = self.ajustes.sonido.aviso;
+        // Suena de inmediato: lo grabado ya está a salvo en la RAM. Si el disco falla, suena el error.
+        sonar(if automatico { Tono::Automatico } else { Tono::Clip }, volumen);
         std::thread::spawn(move || match guardar(&cintas, &carpeta, &juego, tramo, &momentos, automatico) {
             Ok(g) => {
-                let _ = unsafe { MessageBeep(MB_OK) };
                 avisar(Evento::Clip {
                     ruta: g.ruta.clone(),
                     segundos: g.segundos,
@@ -302,7 +313,10 @@ impl Vigia {
                     let _ = edits.send(g.ruta);
                 }
             }
-            Err(e) => avisar(Evento::Error(format!("No se pudo guardar el clip: {e:#}"))),
+            Err(e) => {
+                sonar(Tono::Error, volumen);
+                avisar(Evento::Error(format!("No se pudo guardar el clip: {e:#}")))
+            }
         });
     }
 

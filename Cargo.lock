@@ -433,7 +433,10 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tauri-plugin-single-instance",
+ "tokio",
  "trash",
+ "webview2-com",
+ "windows-core",
 ]
 
 [[package]]
@@ -444,6 +447,7 @@ dependencies = [
  "clipazo-nucleo",
  "serde",
  "windows",
+ "windows-core",
 ]
 
 [[package]]
@@ -1402,12 +1406,6 @@ dependencies = [
  "http-body",
  "pin-project-lite",
 ]
-
-[[package]]
-name = "http-range"
-version = "0.1.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "094497de5e699d605388519b2b6f00ee17bd079043eb6de017d17e62ebcb701b"
 
 [[package]]
 name = "httparse"
@@ -3090,7 +3088,6 @@ dependencies = [
  "gtk",
  "heck",
  "http",
- "http-range",
  "jni",
  "libc",
  "log",

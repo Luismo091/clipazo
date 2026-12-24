@@ -1,17 +1,24 @@
 //! La aplicación: el motor vive en la bandeja y la ventana se crea solo cuando se necesita.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use clipazo_motor::aviso::sonar;
 use clipazo_motor::servicio::{Estado, Servicio};
 use clipazo_motor::{carpeta, editor, escribir_ajustes, leer_ajustes, portapapeles, preservar_ajustes};
 use clipazo_nucleo::ajustes::Ajustes;
+use clipazo_nucleo::aviso::Aviso;
 use clipazo_nucleo::biblioteca::{self, Clip};
 use clipazo_nucleo::exportar::Pedido;
 use serde::Serialize;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use webview2_com::Microsoft::Web::WebView2::Win32::{
+    ICoreWebView2_19, ICoreWebView2_3, COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_ALLOW, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW,
+    COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
+};
+use windows_core::{h, Interface, HSTRING};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
 const VENTANA: &str = "principal";
 
@@ -109,11 +116,46 @@ fn crear_edit(app: State<Aplicacion>, ruta: PathBuf) -> R<PathBuf> {
     editor::editar(&ruta, &edicion).map_err(texto)
 }
 
+/// La ventana dibuja la miniatura una vez y aquí queda guardada junto al clip.
+#[tauri::command(async)]
+fn poner_miniatura(app: State<Aplicacion>, ruta: PathBuf, jpeg: Vec<u8>) -> R<()> {
+    biblioteca::poner_miniatura(&app.carpeta(), &ruta, &jpeg).map_err(texto)
+}
+
+#[tauri::command]
+fn probar_aviso(volumen: f32) {
+    sonar(Aviso::Clip, volumen);
+}
+
+/// Abre el Explorador con el archivo seleccionado.
+#[tauri::command(async)]
+fn mostrar_archivo(app: State<Aplicacion>, ruta: PathBuf) -> R<()> {
+    use std::os::windows::process::CommandExt;
+    biblioteca::validar(&app.carpeta(), &ruta).map_err(texto)?;
+    let orden = format!("/select,\"{}\"", ruta.display());
+    std::process::Command::new("explorer").raw_arg(orden).spawn().map(|_| ()).map_err(texto)
+}
+
 #[tauri::command(async)]
 fn abrir_carpeta(app: State<Aplicacion>) -> R<()> {
     let c = app.carpeta();
     std::fs::create_dir_all(&c).map_err(texto)?;
     std::process::Command::new("explorer").arg(c).spawn().map(|_| ()).map_err(texto)
+}
+
+/// La ventana lee los videos directamente de la carpeta: verlos no le da trabajo a este proceso,
+/// que puede estar grabando.
+unsafe fn compartir(w: &tauri::webview::PlatformWebview, clips: &Path) -> windows_core::Result<()> {
+    let web: ICoreWebView2_3 = w.controller().CoreWebView2()?.cast()?;
+    let carpeta = HSTRING::from(clips.as_os_str());
+    web.SetVirtualHostNameToFolderMapping(h!("clips.localhost"), &carpeta, COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_ALLOW)
+}
+
+/// Con la ventana atrás, WebView2 suelta lo que guardaba por si acaso: hasta cientos de MB de video.
+unsafe fn ahorrar(w: &tauri::webview::PlatformWebview, atras: bool) -> windows_core::Result<()> {
+    let web: ICoreWebView2_19 = w.controller().CoreWebView2()?.cast()?;
+    let (bajo, normal) = (COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL);
+    web.SetMemoryUsageTargetLevel(if atras { bajo } else { normal })
 }
 
 /// Crear una ventana desde un evento bloquea Windows, así que se hace en otro hilo.
@@ -126,12 +168,21 @@ fn mostrar(app: &AppHandle) {
             let _ = v.set_focus();
             return;
         }
+        let clips = app.state::<Aplicacion>().carpeta();
         let r = WebviewWindowBuilder::new(&app, VENTANA, WebviewUrl::default())
             .title("Clipazo")
             .inner_size(1240.0, 860.0)
             .min_inner_size(420.0, 520.0)
-            .background_color(tauri::window::Color(18, 25, 28, 255))
-            .build();
+            // La barra de título la dibuja la propia interfaz.
+            .decorations(false)
+            .shadow(true)
+            .background_color(tauri::window::Color(6, 8, 12, 255))
+            .build()
+            .and_then(|v| v.with_webview(move |w| {
+                if let Err(e) = unsafe { compartir(&w, &clips) } {
+                    eprintln!("La ventana no podrá mostrar los videos: {e}");
+                }
+            }));
         if let Err(e) = r {
             eprintln!("No se pudo abrir la ventana: {e}");
         }
@@ -147,6 +198,10 @@ fn vaciar(app: &AppHandle) {
 }
 
 fn main() {
+    // Tauri abriría un hilo por cada núcleo del procesador; con cuatro sobra.
+    let hilos = tokio::runtime::Builder::new_multi_thread().worker_threads(4).enable_all().build().expect("sin hilos");
+    tauri::async_runtime::set(hilos.handle().clone());
+
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| mostrar(app)))
         .invoke_handler(tauri::generate_handler![
@@ -160,8 +215,18 @@ fn main() {
             recuperar,
             exportar,
             crear_edit,
-            abrir_carpeta
+            abrir_carpeta,
+            poner_miniatura,
+            probar_aviso,
+            mostrar_archivo
         ])
+        .on_window_event(|v, e| {
+            if let (WindowEvent::Focused(foco), Some(w)) = (e, v.app_handle().get_webview_window(VENTANA)) {
+                let atras = !foco;
+                // Un WebView2 antiguo puede no saber hacerlo; no es grave.
+                let _ = w.with_webview(move |w| drop(unsafe { ahorrar(&w, atras) }));
+            }
+        })
         .setup(|app| {
             let (ajustes, aviso) = match leer_ajustes() {
                 Ok(a) => (a, None),
@@ -172,7 +237,6 @@ fn main() {
             };
             let clips = carpeta(&ajustes);
             std::fs::create_dir_all(&clips)?;
-            app.asset_protocol_scope().allow_directory(&clips, true)?;
 
             let h = app.handle().clone();
             let motor = Servicio::iniciar(ajustes.clone(), move |e| {

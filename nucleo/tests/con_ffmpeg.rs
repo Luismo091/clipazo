@@ -48,7 +48,7 @@ fn clip(dir: &Path) -> PathBuf {
     while p + 7 <= bytes.len() {
         let largo = (bytes[p + 3] as usize & 3) << 11 | (bytes[p + 4] as usize) << 3 | bytes[p + 5] as usize >> 5;
         let pts = 5 * SEGUNDO - SEGUNDO / 100 + de_muestras((audio.len() * BLOQUE) as i64);
-        audio.push(Paquete { datos: bytes[p + 7..p + largo].into(), pts, clave: true });
+        audio.push(Paquete { datos: bytes[p + 7..p + largo].to_vec().into(), pts, clave: true });
         p += largo;
     }
 

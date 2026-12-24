@@ -12,6 +12,16 @@ export const limitar = (v: number, a: number, b: number) => Math.max(a, Math.min
 export const nombre = (c: Clip) => c.titulo || `Clip de ${c.juego}`;
 export const hora = (ms: number) => new Date(ms).toLocaleTimeString('es-CO', { hour: 'numeric', minute: '2-digit' });
 
+/** Cuándo pasó, en palabras cortas. */
+export function hace(ms: number) {
+  const min = Math.floor((Date.now() - ms) / 60_000);
+  if (min < 1) return 'Ahora mismo';
+  if (min < 60) return `Hace ${min} min`;
+  const d = dia(ms);
+  if (d === 'Hoy') return `Hace ${Math.floor(min / 60)} h`;
+  return d === 'Ayer' ? `Ayer, ${hora(ms)}` : d;
+}
+
 export function dia(ms: number) {
   const inicio = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   const hace = Math.round((inicio(new Date()) - inicio(new Date(ms))) / 86_400_000);

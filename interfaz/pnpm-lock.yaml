@@ -8,7 +8,7 @@ importers:
 
   .:
     dependencies:
-      '@fontsource-variable/archivo':
+      '@fontsource/bai-jamjuree':
         specifier: ^5.3.1
         version: 5.3.1
       '@tauri-apps/api':
@@ -126,8 +126,8 @@ packages:
     resolution: {integrity: sha512-Ba/6lOf3owPUZdMZL2e28M8VRCJ9MTC8Kni0sIdTAneihvp+frPRIuVDBMktmpx2Wpk74ZH7OYQ+SZq+KN58Kg==}
     engines: {node: '>=6.9.0'}
 
-  '@fontsource-variable/archivo@5.3.1':
-    resolution: {integrity: sha512-kslyKExv7f1/M2puYDcNKh7cqWIBkkjKguP4cX2luuXuAW4Ogzz9DFvm6g8p92sozdTBUaxum0KNyrLvZt+DYg==}
+  '@fontsource/bai-jamjuree@5.3.1':
+    resolution: {integrity: sha512-VjTdHRveTqK1BnH6CM0vJFc6SiYBhq7lYQ5yWC3liJI5ymn8ZQlARLpfXosTjpGvM5fL1k46kIgTulwlA6Y1VQ==}
 
   '@jridgewell/gen-mapping@0.3.13':
     resolution: {integrity: sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA==}
@@ -958,7 +958,7 @@ snapshots:
       '@babel/helper-string-parser': 7.29.20
       '@babel/helper-validator-identifier': 7.29.20
 
-  '@fontsource-variable/archivo@5.3.1': {}
+  '@fontsource/bai-jamjuree@5.3.1': {}
 
   '@jridgewell/gen-mapping@0.3.13':
     dependencies:

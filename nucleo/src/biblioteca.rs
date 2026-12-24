@@ -45,6 +45,8 @@ pub struct Clip {
     /// Milisegundos desde 1970.
     pub fecha: u64,
     pub bytes: u64,
+    /// Ya tiene su imagen .jpg al lado.
+    pub miniatura: bool,
     #[serde(flatten)]
     pub ficha: Ficha,
 }
@@ -72,7 +74,8 @@ pub fn listar(carpeta: &Path) -> Vec<Clip> {
             }
             let (Ok(ficha), Ok(datos)) = (leer_ficha(&ruta), a.metadata()) else { continue };
             let fecha = datos.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok());
-            clips.push(Clip { ruta, fecha: fecha.map_or(0, |d| d.as_millis() as u64), bytes: datos.len(), ficha });
+            let miniatura = ruta.with_extension("jpg").exists();
+            clips.push(Clip { ruta, miniatura, fecha: fecha.map_or(0, |d| d.as_millis() as u64), bytes: datos.len(), ficha });
         }
     }
     clips.sort_by(|a, b| b.fecha.cmp(&a.fecha).then_with(|| b.ruta.cmp(&a.ruta)));
@@ -111,6 +114,15 @@ pub fn papelera(carpeta: &Path) -> PathBuf {
     carpeta.join(PAPELERA)
 }
 
+/// La imagen la dibuja la ventana una sola vez; así la biblioteca no abre un video por clip.
+pub fn poner_miniatura(carpeta: &Path, clip: &Path, jpeg: &[u8]) -> io::Result<()> {
+    dentro(carpeta, clip)?;
+    if !clip.exists() || jpeg.len() > 2_000_000 || !jpeg.starts_with(&[0xFF, 0xD8]) {
+        return Err(io::Error::new(ErrorKind::InvalidData, "la miniatura no es válida"));
+    }
+    std::fs::write(clip.with_extension("jpg"), jpeg)
+}
+
 /// Aparta el clip sin borrarlo, para poder deshacer.
 pub fn tirar(carpeta: &Path, clip: &Path) -> io::Result<()> {
     let destino = papelera(carpeta).join(dentro(carpeta, clip)?);
@@ -130,6 +142,7 @@ fn mover(de: &Path, a: &Path) -> io::Result<()> {
         std::fs::create_dir_all(p)?;
     }
     std::fs::rename(de, a)?;
+    let _ = std::fs::rename(de.with_extension("jpg"), a.with_extension("jpg"));
     std::fs::rename(de.with_extension("json"), a.with_extension("json"))
 }
 
@@ -156,7 +169,11 @@ mod pruebas {
         let l = listar(&d);
         assert_eq!(l.len(), 1);
         assert_eq!((l[0].ficha.titulo.as_str(), l[0].ficha.fijado, l[0].ficha.pistas), ("Clutch", true, 3));
+        assert!(poner_miniatura(&d, &clip, b"no es jpeg").is_err());
+        poner_miniatura(&d, &clip, &[0xFF, 0xD8, 1]).unwrap();
+        assert!(listar(&d)[0].miniatura);
         tirar(&d, &clip).unwrap();
+        assert!(!clip.with_extension("jpg").exists());
         assert!(listar(&d).is_empty());
         recuperar(&d, &clip).unwrap();
         assert_eq!(listar(&d).len(), 1);

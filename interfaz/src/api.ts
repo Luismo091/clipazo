@@ -1,9 +1,18 @@
-import { convertFileSrc, invoke, isTauri } from '@tauri-apps/api/core';
+import { invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import type { Api, Evento } from './tipos';
 
+/** La carpeta de clips, que la ventana lee como si fuera un sitio propio. */
+let carpeta = '';
+const direccion = (ruta: string) => `https://clips.localhost/${ruta.slice(carpeta.length + 1).split(/[\\/]/).map(encodeURIComponent).join('/')}`;
+
 const real: Api = {
-  inicio: () => invoke('inicio'),
+  inicio: async () => {
+    const i = await invoke<Awaited<ReturnType<Api['inicio']>>>('inicio');
+    carpeta = i.carpeta;
+    return i;
+  },
   estado: () => invoke('estado'),
   clips: () => invoke('clips'),
   guardar: (segundos) => invoke('guardar', { segundos }),
@@ -14,7 +23,15 @@ const real: Api = {
   exportar: (ruta, pedido) => invoke('exportar', { ruta, pedido }),
   crearEdit: (ruta) => invoke('crear_edit', { ruta }),
   abrirCarpeta: () => invoke('abrir_carpeta'),
-  video: (ruta) => convertFileSrc(ruta),
+  mostrarArchivo: (ruta) => invoke('mostrar_archivo', { ruta }),
+  probarAviso: (volumen) => invoke('probar_aviso', { volumen }),
+  ponerMiniatura: (ruta, jpeg) => invoke('poner_miniatura', { ruta, jpeg: Array.from(jpeg) }),
+  video: (ruta) => direccion(ruta),
+  imagen: (ruta) => direccion(ruta.replace(/\.mp4$/i, '.jpg')),
+  ventana: (orden) => {
+    const v = getCurrentWindow();
+    void (orden === 'minimizar' ? v.minimize() : orden === 'maximizar' ? v.toggleMaximize() : v.close());
+  },
   escuchar: (fn) => {
     const fin = listen<Evento>('motor', (e) => fn(e.payload));
     return () => void fin.then((f) => f());

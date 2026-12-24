@@ -2,10 +2,12 @@
 //!
 //!   clipazo-consola                  espera un juego y lo graba
 //!   clipazo-consola probar [seg]     graba la pantalla unos segundos, sin micrófono
+//!   clipazo-consola medir [seg]      graba solo en RAM, sin guardar nada, y muestra cuánto gasta
 //!   clipazo-consola editar <clip>    crea el edit de un clip guardado
 
 use anyhow::{bail, Context, Result};
 use clipazo_motor::servicio::Servicio;
+use clipazo_motor::uso::Uso;
 use clipazo_motor::{carpeta, editor, guardar, leer_ajustes, preparar, ventanas, Destino, Sesion};
 use clipazo_nucleo::ajustes::Ajustes;
 use clipazo_nucleo::SEGUNDO;
@@ -26,12 +28,37 @@ fn main() -> Result<()> {
         }
         ["probar"] => probar(ajustes, 10),
         ["probar", s] => probar(ajustes, s.parse().context("los segundos deben ser un número")?),
+        ["medir"] => medir(ajustes, 20),
+        ["medir", s] => medir(ajustes, s.parse().context("los segundos deben ser un número")?),
         ["editar", clip] => {
             println!("Edit listo: {}", editor::editar(Path::new(clip), &ajustes.edicion)?.display());
             Ok(())
         }
         _ => bail!("Uso: clipazo-consola | clipazo-consola probar [segundos] | clipazo-consola editar <clip.mp4>"),
     }
+}
+
+fn medir(mut a: Ajustes, segundos: u64) -> Result<()> {
+    preparar()?;
+    a.captura.microfono = false;
+    a.automatico.activo = false;
+    let (tx, _rx) = channel();
+    let s = Sesion::iniciar(Destino::Pantalla, &a, tx)?;
+    let mut uso = Uso::default();
+    std::thread::sleep(Duration::from_secs(4));
+    uso.medir();
+    std::thread::sleep(Duration::from_secs(segundos));
+    let (cpu, ram) = uso.medir();
+    if let Some(e) = s.fallo() {
+        bail!("{e}");
+    }
+    let c = s.cintas.lock().unwrap();
+    let cinta = (c.video.bytes() + c.audio.iter().map(|x| x.bytes()).sum::<usize>()) as f64 / 1e6;
+    let sonido = c.niveles.iter().map(|n| n.1).fold(-100.0, f32::max);
+    println!("{}x{} a {} fps, {} Mbps: {} cuadros, {} perdidos", c.ancho, c.alto, c.fps, a.captura.mbps, c.cuadros, c.perdidos);
+    println!("CPU {cpu:.2} % del total; RAM {ram:.0} MB, de los que la cinta usa {cinta:.0} MB");
+    println!("Sonido del equipo: hasta {sonido:.0} dB en {} mediciones", c.niveles.len());
+    Ok(())
 }
 
 fn probar(mut a: Ajustes, segundos: u64) -> Result<()> {

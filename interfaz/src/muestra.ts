@@ -6,6 +6,7 @@ const clip = (n: number, juego: string, titulo: string, hace: number, segundos: 
   ruta: `C:\\Videos\\Clipazo\\${juego}\\${n}.mp4`,
   fecha: Date.now() - hace * hora,
   bytes: segundos * 2.5e6,
+  miniatura: false,
   juego,
   titulo,
   automatico: false,
@@ -39,7 +40,8 @@ let ajustes: Ajustes = {
   atajos: { guardar: 'F8', marcar: 'F7' },
   automatico: { activo: true, voz: true, juego: false, sensibilidad: 0.5 },
   edicion: { activa: true, formato: 'completo', camara_lenta: true, acercar: true, bajar_juego: true, intensidad: 0.6 },
-  apariencia: { tema: 'grafito', acento: 'brasa' },
+  sonido: { aviso: 0.7 },
+  apariencia: { tema: 'negro', acento: 'brasa' },
 };
 const oyentes = new Set<(e: Evento) => void>();
 const avisar = (e: Evento) => oyentes.forEach((f) => f(e));
@@ -50,7 +52,7 @@ const jugando = () => ajustes.captura.encendida && !location.search.includes('si
 export const muestra: Api = {
   inicio: async () => ({ ajustes: structuredClone(ajustes), carpeta: 'C:\\Videos\\Clipazo', aviso: null }),
   estado: async () => {
-    const paso = Math.floor((Date.now() / 1000 / ajustes.captura.memoria) * 80);
+    const paso = Math.floor((Date.now() / 1000 / ajustes.captura.memoria) * 160);
     const barra = (_: unknown, i: number) => {
       const x = Math.abs(Math.sin((i + paso) * 12.9898) * 43758.5453) % 1;
       return 0.15 + x * 0.3 + Math.max(0, Math.sin((i + paso) * 0.11)) * 0.5;
@@ -60,8 +62,10 @@ export const muestra: Api = {
       codificador: 'NVIDIA H.264',
       ram_mb: jugando() ? 306 : 0,
       cubre: jugando() ? ajustes.captura.memoria : 0,
-      barras: Array.from({ length: 80 }, jugando() ? barra : () => 0),
+      barras: Array.from({ length: 160 }, jugando() ? barra : () => 0),
       perdidos: 0,
+      cpu: jugando() ? 0.4 : 0,
+      ram_total_mb: jugando() ? 470 : 9,
       aviso: null,
     };
   },
@@ -95,6 +99,11 @@ export const muestra: Api = {
     return e.ruta;
   },
   abrirCarpeta: async () => {},
+  mostrarArchivo: async () => {},
+  probarAviso: async () => {},
+  ponerMiniatura: async () => {},
+  imagen: () => '',
+  ventana: () => {},
   video: (ruta) => (buscar(ruta)?.alto === 1920 ? '/muestras/vertical.mp4' : '/muestras/clip.mp4'),
   escuchar: (fn) => {
     oyentes.add(fn);

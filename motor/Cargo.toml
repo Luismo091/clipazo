@@ -16,6 +16,7 @@ path = "src/main.rs"
 anyhow = "1"
 clipazo-nucleo = { path = "../nucleo" }
 serde = { version = "1", features = ["derive"] }
+windows-core = "0.62"
 
 [dependencies.windows]
 version = "0.62.2"
@@ -41,6 +42,7 @@ features = [
     "Win32_System_Memory",
     "Win32_System_Ole",
     "Win32_System_Performance",
+    "Win32_System_ProcessStatus",
     "Win32_System_SystemInformation",
     "Win32_System_Threading",
     "Win32_System_Variant",

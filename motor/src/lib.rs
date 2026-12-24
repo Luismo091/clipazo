@@ -1,5 +1,6 @@
 //! Motor de Clipazo para Windows.
 
+pub mod aviso;
 mod captura;
 mod codificador;
 pub mod editor;
@@ -7,6 +8,7 @@ pub mod portapapeles;
 pub mod servicio;
 mod sesion;
 mod sonido;
+pub mod uso;
 pub mod ventanas;
 
 pub use captura::Destino;
