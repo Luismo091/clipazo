@@ -259,7 +259,7 @@ kbd { font: inherit; font-size: 13px; line-height: 1; padding: 4px 7px 5px; bord
 .indices [aria-pressed='true'] { transform: translateY(-5px); }
 .indices .foto { height: 100%; }
 .indices button > i { position: absolute; inset: auto 0 0; height: 3px; background: linear-gradient(90deg, var(--jc), var(--ac1)); transform-origin: 0 0; animation: contar 9s linear; }
-.portada:is(.pausa, :hover, :focus-within) .indices i, .pausa .toma-p img { animation-play-state: paused; }
+.portada:is(.pausa, :hover, :has(:focus-visible)) .indices i, .pausa .toma-p img { animation-play-state: paused; }
 
 /* Una puerta por juego */
 .galerias { gap: 14px; }

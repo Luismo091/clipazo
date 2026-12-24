@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { Foto } from './Foto';
 import { Fijar, Icono } from './Iconos';
 import type { Clip, Logo } from './tipos';
@@ -101,11 +101,14 @@ function Dias({ clips }: { clips: Clip[] }) {
 
 /** La entrada a la galería de un juego. */
 export function Cabeza({ g, logo, volver, verLoMejor }: { g: Galeria; logo?: Logo; volver: () => void; verLoMejor: () => void }) {
+  const atras = useRef<HTMLButtonElement>(null);
+  // La puerta que se tocó ya no está: el teclado sigue desde aquí.
+  useEffect(() => atras.current!.focus({ preventScroll: true, focusVisible: false } as FocusOptions), [g.id]);
   const mejor = useMemo(() => g.clips.reduce((a, b) => (puntaje(b) > puntaje(a) ? b : a), g.clips[0]), [g]);
   return (
     <section class="entrada-g" style={{ '--jc': logo?.color, viewTransitionName: 'galeria' }}>
       {mejor && <Foto key={mejor.ruta} clip={mejor} clase="fondo-g" />}
-      <button class="icono borde" aria-label="Volver a todas las galerías" title="Volver (Esc)" onClick={volver}><Icono de="volver" /></button>
+      <button ref={atras} class="icono borde" aria-label="Volver a todas las galerías" title="Volver (Esc)" onClick={volver}><Icono de="volver" /></button>
       <Escudo g={g} logo={logo} />
       <div class="crece">
         <h1>{g.nombre}</h1>

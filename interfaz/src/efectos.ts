@@ -67,8 +67,7 @@ export const aparecer = (e: Element) => void (sinMovimiento() || e.animate([{ op
 /** Lo que acaba de llegar entra encendido y se va apagando. */
 export const llegar = (e: Element) => void (sinMovimiento() || e.animate([{ transform: 'scale(.94)', opacity: 0, boxShadow: '0 0 70px 4px var(--ac)' }, {}], { duration: 500, easing: SALE }));
 
-/** Las tarjetas que cambian de lugar se deslizan hasta el nuevo; las que llegan aparecen. */
-/** Al pasar a otra galería no hay nada que deslizar: todas aparecen. */
+/** Las tarjetas que cambian de lugar se deslizan hasta el nuevo; las que llegan, o las de otra galería, aparecen. */
 export function useAcomodo(caja: RefObject<HTMLElement | null>, orden: string, grupo: string) {
   const sitios = useRef(new Map<string, number[]>());
   const estaba = useRef(grupo);

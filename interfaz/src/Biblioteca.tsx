@@ -179,11 +179,13 @@ export function Biblioteca(p: Props) {
     if (p.clips && galeria && !actual) setGaleria('');
   }, [p.clips, galeria, actual]);
   useEffect(() => {
-    if (p.alInicio) entrar('');
+    if (!p.alInicio) return;
+    if (galeria) entrar('');
+    else raiz.current!.scrollTo({ top: 0, behavior: 'smooth' });
   }, [p.alInicio]);
   const atras = useRef<() => void>(() => {});
   atras.current = () => {
-    if (!p.oculta && !carrete && galeria) entrar('');
+    if (!p.oculta && !carrete && galeria && !document.querySelector(':popover-open')) entrar('');
   };
   useEffect(() => {
     const tecla = (e: KeyboardEvent) => e.key === 'Escape' && !(e.target instanceof HTMLInputElement) && atras.current();
@@ -206,8 +208,8 @@ export function Biblioteca(p: Props) {
   const rejilla = useRef<HTMLDivElement>(null);
   useAcomodo(rejilla, ver.map((c) => c.ruta).join('|'), galeria);
   // El estado del motor cambia cada segundo; las tarjetas solo se revisan si cambió algo suyo.
-  const vivo = useRef({ p, abrir });
-  vivo.current = { p, abrir };
+  const vivo = useRef({ p, abrir, entrar });
+  vivo.current = { p, abrir, entrar };
   const tarjetas = useMemo(
     () => ver.map((c, i) => (
       <Tarjeta
@@ -231,6 +233,13 @@ export function Biblioteca(p: Props) {
     [todos, tope, p.logos, p.abierto, p.seVa, p.tarea, desdePortada],
   );
   const inicio = !galeria && !q;
+  const quieto = !!p.estado?.juego || !!carrete || p.oculta;
+  const origen = desdePortada ? p.abierto : undefined;
+  const destacada = useMemo(
+    () => inicio && portada.length > 0 && <Portada clips={portada} logos={p.logos} quieto={quieto} seVa={p.seVa} origen={origen} abrir={(c) => vivo.current.abrir(c, true)} verLoMejor={() => seguido(clips)} />,
+    [inicio, portada, p.logos, quieto, p.seVa, origen],
+  );
+  const puertas = useMemo(() => inicio && lista.length > 0 && <Galerias lista={lista} logos={p.logos} elegida={elegida} abrir={(id) => vivo.current.entrar(id)} />, [inicio, lista, p.logos, elegida]);
 
   return (
     <main class="biblioteca" ref={raiz} hidden={p.oculta}>
@@ -238,10 +247,8 @@ export function Biblioteca(p: Props) {
         <Cinta estado={p.estado} ajustes={p.ajustes} logo={p.logos[p.estado?.juego ?? '']} guardados={p.guardados} cambiar={p.cambiar} guardar={p.guardar} />
       </div>
       {actual && <Cabeza g={actual} logo={p.logos[actual.id]} volver={() => entrar('')} verLoMejor={() => seguido(actual.clips)} />}
-      {inicio && portada.length > 0 && (
-        <Portada clips={portada} logos={p.logos} quieto={!!p.estado?.juego || !!carrete || p.oculta} seVa={p.seVa} origen={desdePortada ? p.abierto : undefined} abrir={(c) => abrir(c, true)} verLoMejor={() => seguido(clips)} />
-      )}
-      {inicio && lista.length > 0 && <Galerias lista={lista} logos={p.logos} elegida={elegida} abrir={entrar} />}
+      {destacada}
+      {puertas}
       {clips.length > 0 && (
         <div class="fila filtros">
           {!galeria && <h2 class="grande-h">{q ? 'Resultados' : 'Todos los clips'}</h2>}
