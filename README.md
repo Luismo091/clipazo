@@ -10,11 +10,12 @@ minutos ya comprimidos en la RAM y, cuando algo bueno pasa, los guarda sin recod
 - **Cinta en memoria:** nada se escribe al disco hasta que guardas un clip.
 - **Detecta tus juegos solo:** los de Steam, Epic, Riot y Xbox, y los que Windows ya reconoce. Los lanzadores no cuentan.
 - **Clips automáticos:** aprende tu volumen y tu tono normales de voz y guarda cuando gritas, te ríes o celebras.
-- **Línea de reacciones:** cada clip muestra dónde sonó el juego, dónde hablaste y dónde reaccionaste.
+- **Línea de reacciones:** cada clip muestra dónde sonó el juego, dónde hablaste y qué sentiste: 😱 grito, 😂 risa,
+  🥳 felicidad o 🤯 sorpresa. Lo reconoce por el sonido de tu voz, en tu equipo; si se equivoca, toca el emoji y cámbialo.
 - **Compartir rápido:** copia el clip al portapapeles, lo deja liviano para Discord o lo pasa a vertical sin abrir el editor.
 - **Hasta 4K y 240 fps**, según lo que aguanten tu pantalla y tu tarjeta gráfica.
-- **Edits automáticos (opcional):** corta el tiempo muerto, pone cámara lenta en la mejor jugada,
-  acerca la imagen en cada reacción y baja el juego cuando hablas.
+- **Edits automáticos (opcional):** corta el tiempo muerto, frena poco a poco en la mejor jugada, acerca la imagen de golpe
+  con un grito y la hace rebotar con una risa, y baja el juego cuando hablas.
 - **Sonido en tres pistas:** mezcla, equipo y micrófono. Funciona con audífonos 7.1 y no graba los avisos de Clipazo.
 - **Aviso dentro del juego:** un letrero arriba confirma que el clip ya está en el disco, con el logo y el color del juego.
   Solo existe esos dos segundos, no recibe clics y no sale en tus clips. También suena un golpe grave y dos notas.
@@ -32,8 +33,8 @@ memoria en la interfaz. `F8` guarda los últimos 30 segundos y `F7` marca un mom
 Los clips quedan en `Videos\Clipazo` y los ajustes en `%APPDATA%\Clipazo\clipazo.toml`.
 Los edits y la exportación necesitan [ffmpeg](https://ffmpeg.org); grabar no.
 
-En el editor: `espacio` reproduce, `←` `→` saltan 5 s (con `Shift`, 1 s), `,` `.` avanzan un cuadro,
-`I` y `O` marcan inicio y final, `Supr` elimina y `Esc` vuelve.
+En el editor: `espacio` reproduce, `←` `→` saltan 5 s (con `Shift`, 1 s), `↑` `↓` van de una reacción a otra,
+`,` `.` avanzan un cuadro, `I` y `O` marcan inicio y final, `Supr` elimina y `Esc` vuelve.
 
 ## Cuánto gasta
 

@@ -3,7 +3,11 @@
 //!
 //! El plan se calcula aquí; ffmpeg solo lo ejecuta, y nunca mientras se juega.
 
+use crate::biblioteca::Marca;
+use crate::detector::Tipo;
+use crate::emocion::Emocion;
 use serde::{Deserialize, Serialize};
+use std::f64::consts::TAU;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -22,19 +26,22 @@ pub struct Opciones {
     pub intensidad: f32,
 }
 
-/// Un pedazo del clip original. `velocidad` 0.5 es cámara lenta.
+/// Un pedazo del clip original que se conserva. Si `lenta` dice un segundo del clip, ahí el tiempo
+/// se va frenando hasta casi un tercio y vuelve a correr, sin saltos.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Tramo {
     pub ini: f64,
     pub fin: f64,
-    pub velocidad: f64,
+    pub lenta: Option<f64>,
 }
 
-/// Un acercamiento rápido, en segundos del video ya editado.
+/// Un movimiento de la imagen, en segundos del video ya editado: un golpe seco o, con la risa,
+/// unos rebotes.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Golpe {
     pub t: f64,
     pub fuerza: f64,
+    pub rebota: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -43,17 +50,22 @@ pub struct Plan {
     pub golpes: Vec<Golpe>,
 }
 
-/// Se conserva esto alrededor de cada reacción; lo demás es tiempo muerto.
-const ANTES: f64 = 4.5;
-const DESPUES: f64 = 2.5;
 /// La jugada pasa un poco antes del grito.
 const REFLEJO: f64 = 0.35;
-const LENTA: f64 = 0.8;
-const GOLPE: f64 = 0.45;
+/// Segundos del clip que toma la cámara lenta y cuánto se alargan.
+const LENTA: f64 = 1.2;
+const FRENO: f64 = 0.8;
+const GOLPE: f64 = 0.5;
+
+impl Tramo {
+    fn dura(&self) -> f64 {
+        self.fin - self.ini + self.lenta.map_or(0.0, |_| LENTA * FRENO)
+    }
+}
 
 impl Plan {
     pub fn duracion(&self) -> f64 {
-        self.tramos.iter().map(|t| (t.fin - t.ini) / t.velocidad).sum()
+        self.tramos.iter().map(Tramo::dura).sum()
     }
 
     /// Pasa un segundo del clip original al video editado.
@@ -61,53 +73,69 @@ impl Plan {
         let mut antes = 0.0;
         for x in &self.tramos {
             if t >= x.ini && t < x.fin {
-                return Some(antes + (t - x.ini) / x.velocidad);
+                let demora = x.lenta.map_or(0.0, |c| {
+                    let p = (t - c + LENTA / 2.0).clamp(0.0, LENTA);
+                    FRENO * (p - LENTA / TAU * (TAU * p / LENTA).sin())
+                });
+                return Some(antes + t - x.ini + demora);
             }
-            antes += (x.fin - x.ini) / x.velocidad;
+            antes += x.dura();
         }
         None
     }
 }
 
-/// `momentos` son pares (segundo, fuerza) dentro del clip.
-pub fn planear(duracion: f64, momentos: &[(f64, f64)], o: &Opciones) -> Plan {
-    let mut m: Vec<(f64, f64)> = momentos.iter().copied().filter(|x| x.0 >= 0.0 && x.0 <= duracion).collect();
-    m.sort_by(|a, b| a.0.total_cmp(&b.0));
-    if m.is_empty() {
-        return Plan { tramos: vec![Tramo { ini: 0.0, fin: duracion, velocidad: 1.0 }], golpes: vec![] };
-    }
+/// Cuándo pasó lo que se marcó.
+fn jugada(m: &Marca) -> f64 {
+    if m.tipo == Tipo::Juego { m.t } else { (m.t - REFLEJO).max(0.0) }
+}
 
-    let mut zonas: Vec<(f64, f64)> = Vec::new();
-    for (t, _) in &m {
-        let (a, b) = ((t - ANTES).max(0.0), (t + DESPUES).min(duracion));
-        match zonas.last_mut() {
+/// Cuánto merece la cámara lenta. A una risa le quita la gracia.
+fn merece(m: &Marca) -> f64 {
+    match (m.tipo, m.emocion) {
+        (_, Some(Emocion::Risa)) => 0.0,
+        (Tipo::Voz, _) => m.fuerza,
+        // La marca del jugador llega tarde y un ruido del juego dice poco.
+        _ => 0.3 * m.fuerza,
+    }
+}
+
+pub fn planear(duracion: f64, momentos: &[Marca], o: &Opciones) -> Plan {
+    let mut m: Vec<&Marca> = momentos.iter().filter(|x| (0.0..=duracion).contains(&x.t)).collect();
+    m.sort_by(|a, b| a.t.total_cmp(&b.t));
+    let mut tramos: Vec<Tramo> = Vec::new();
+    for x in &m {
+        // Se conserva esto alrededor de cada reacción; lo demás es tiempo muerto.
+        let (antes, despues) = if x.tipo == Tipo::Juego { (2.0, 1.5) } else { (4.5, 2.5) };
+        let (ini, fin) = ((x.t - antes).max(0.0), (x.t + despues).min(duracion));
+        match tramos.last_mut() {
             // Un corte que ahorra menos de un segundo solo distrae.
-            Some(z) if a <= z.1 + 1.0 => z.1 = z.1.max(b),
-            _ => zonas.push((a, b)),
+            Some(z) if ini <= z.fin + 1.0 => (z.ini, z.fin) = (z.ini.min(ini), z.fin.max(fin)),
+            _ => tramos.push(Tramo { ini, fin, lenta: None }),
         }
     }
+    if tramos.is_empty() {
+        tramos.push(Tramo { ini: 0.0, fin: duracion, lenta: None });
+    }
 
-    let mejor = m.iter().copied().max_by(|a, b| a.1.total_cmp(&b.1)).unwrap().0;
-    let fin_lenta = mejor - REFLEJO + LENTA / 2.0;
-    let ini_lenta = fin_lenta - LENTA;
-    let mut tramos = Vec::new();
-    for (a, b) in zonas {
-        if o.camara_lenta && ini_lenta > a + 0.2 && fin_lenta < b - 0.2 {
-            tramos.push(Tramo { ini: a, fin: ini_lenta, velocidad: 1.0 });
-            tramos.push(Tramo { ini: ini_lenta, fin: fin_lenta, velocidad: 0.5 });
-            tramos.push(Tramo { ini: fin_lenta, fin: b, velocidad: 1.0 });
-        } else {
-            tramos.push(Tramo { ini: a, fin: b, velocidad: 1.0 });
+    let mejor = m.iter().filter(|x| o.camara_lenta && merece(x) > 0.0).max_by(|a, b| merece(a).total_cmp(&merece(b)));
+    if let Some(c) = mejor.map(|x| jugada(x)) {
+        let cabe = |t: &&mut Tramo| c - LENTA / 2.0 > t.ini + 0.2 && c + LENTA / 2.0 < t.fin - 0.2;
+        if let Some(t) = tramos.iter_mut().find(cabe) {
+            t.lenta = Some(c);
         }
     }
 
     let mut plan = Plan { tramos, golpes: vec![] };
-    if o.acercar {
-        plan.golpes = m
-            .iter()
-            .filter_map(|(t, f)| Some(Golpe { t: plan.salida((t - REFLEJO).max(0.0))?, fuerza: f * o.intensidad as f64 }))
-            .collect();
-    }
+    let mueven = m.iter().filter(|x| o.acercar && x.tipo != Tipo::Juego);
+    plan.golpes = mueven
+        .filter_map(|x| {
+            let rebota = x.emocion == Some(Emocion::Risa);
+            // La risa rebota mientras se oye; el golpe cae sobre la jugada.
+            let t = plan.salida(if rebota { x.t } else { jugada(x) })?;
+            Some(Golpe { t, fuerza: x.fuerza * o.intensidad as f64, rebota })
+        })
+        .collect();
     plan
 }
 
@@ -126,12 +154,29 @@ pub fn argumentos(plan: &Plan, e: &Entrada, o: &Opciones, salida: &str, codifica
     let mut f = String::new();
     let separadas = e.pistas >= 3;
     let fuentes: &[u32] = if separadas { &[1, 2] } else { &[0] };
+    let mut args: Vec<String> = ["-hide_banner", "-loglevel", "error", "-y"].map(String::from).to_vec();
 
     for (i, t) in plan.tramos.iter().enumerate() {
-        f += &format!("[0:v]trim={:.3}:{:.3},setpts=(PTS-STARTPTS)/{}[v{i}];", t.ini, t.fin, t.velocidad);
+        // Cada tramo se abre por separado: lo que se corta ni siquiera se descomprime. La gráfica hace
+        // el trabajo, así que más hilos solo gastarían memoria.
+        args.extend(["-threads", "2", "-hwaccel", "d3d11va", "-ss", &format!("{:.3}", t.ini), "-t", &format!("{:.3}", t.fin - t.ini), "-i", e.archivo].map(String::from));
+        let Some(c) = t.lenta else {
+            f += &format!("[{i}:v]null[v{i}];");
+            for a in fuentes {
+                f += &format!("[{i}:a:{a}]anull[a{a}_{i}];");
+            }
+            continue;
+        };
+        let (x, y) = (c - t.ini - LENTA / 2.0, c - t.ini + LENTA / 2.0);
+        f += &format!("[{i}:v]setpts='PTS+{FRENO}*(st(0,clip(T-{x:.3},0,{LENTA}))-{LENTA}/(2*PI)*sin(2*PI*ld(0)/{LENTA}))/TB'[v{i}];");
         for a in fuentes {
-            let ritmo = if t.velocidad == 1.0 { String::new() } else { format!(",atempo={}", t.velocidad) };
-            f += &format!("[0:a:{a}]atrim={:.3}:{:.3},asetpts=PTS-STARTPTS{ritmo}[a{a}_{i}];", t.ini, t.fin);
+            let n = format!("{a}_{i}");
+            f += &format!("[{i}:a:{a}]asplit=3[p{n}][q{n}][r{n}];[p{n}]atrim=end={x:.3}[s{n}];");
+            // `atempo` se come unos 30 ms de lo que recibe: se estira un poco más y se corta justo.
+            let largo = LENTA * (1.0 + FRENO);
+            let ritmo = format!("atempo={:.4},apad=whole_dur={largo:.3},atrim=end={largo:.3}", (LENTA - 0.03) / largo);
+            f += &format!("[q{n}]atrim={x:.3}:{y:.3},asetpts=PTS-STARTPTS,{ritmo}[t{n}];");
+            f += &format!("[r{n}]atrim=start={y:.3},asetpts=PTS-STARTPTS[u{n}];[s{n}][t{n}][u{n}]concat=n=3:v=0:a=1[a{n}];");
         }
     }
     for i in 0..plan.tramos.len() {
@@ -146,9 +191,9 @@ pub fn argumentos(plan: &Plan, e: &Entrada, o: &Opciones, salida: &str, codifica
     }
 
     let (corte, ancho, alto) = match o.formato {
-        Formato::Completo => (String::new(), e.ancho, e.alto),
-        Formato::Vertical => ("crop=trunc(ih*9/32)*2:ih,".into(), 1080, 1920),
-        Formato::Cuadrado => ("crop=ih:ih,".into(), 1080, 1080),
+        Formato::Completo => ("", e.ancho, e.alto),
+        Formato::Vertical => ("crop='min(iw,trunc(ih*9/32)*2)':'min(ih,trunc(iw*8/9)*2)',", 1080, 1920),
+        Formato::Cuadrado => ("crop='min(iw,ih)':'min(iw,ih)',", 1080, 1080),
     };
     f += &format!(";[vc]{corte}fps={},", e.fps);
     if plan.golpes.is_empty() {
@@ -156,7 +201,13 @@ pub fn argumentos(plan: &Plan, e: &Entrada, o: &Opciones, salida: &str, codifica
     } else {
         let mut z = "1".to_string();
         for g in &plan.golpes {
-            z += &format!("+{:.3}*between(it,{t:.3},{:.3})*(1-(it-{t:.3})/{GOLPE})", 0.22 * g.fuerza, g.t + GOLPE, t = g.t);
+            let (t, fz) = (g.t, g.fuerza);
+            z += &if g.rebota {
+                format!("+{:.3}*between(it,{t:.3},{:.3})*abs(sin(PI*(it-{t:.3})/0.26))*(1-(it-{t:.3})/1.04)", 0.13 * fz, t + 1.04)
+            } else {
+                // Entra en cuatro cuadros y suelta despacio.
+                format!("+{:.3}*between(it,{t:.3},{:.3})*min((it-{t:.3})/0.07,1)*pow(1-(it-{t:.3})/{GOLPE},2)", 0.3 * fz, t + GOLPE)
+            };
         }
         f += &format!("zoompan=z='min({z},1.5)':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=1:s={ancho}x{alto}:fps={},", e.fps);
     }
@@ -174,7 +225,6 @@ pub fn argumentos(plan: &Plan, e: &Entrada, o: &Opciones, salida: &str, codifica
     }
     f += &format!("alimiter=limit=0.95,afade=t=out:st={fin:.3}:d=0.35[a]");
 
-    let mut args: Vec<String> = ["-hide_banner", "-loglevel", "error", "-y", "-i", e.archivo].map(String::from).to_vec();
     args.extend(["-filter_complex".into(), f]);
     args.extend(["-map", "[v]", "-map", "[a]"].map(String::from));
     args.extend(codificador.iter().map(|s| s.to_string()));
@@ -190,26 +240,46 @@ mod pruebas {
         Opciones { formato: Formato::Completo, camara_lenta: true, acercar: true, bajar_juego: true, intensidad: 0.6 }
     }
 
-    #[test]
-    fn corta_el_tiempo_muerto() {
-        let p = planear(60.0, &[(10.0, 0.5), (45.0, 1.0)], &Opciones { camara_lenta: false, ..opciones() });
-        assert_eq!(p.tramos.len(), 2);
-        assert_eq!((p.tramos[0].ini, p.tramos[0].fin), (5.5, 12.5));
-        assert!((p.duracion() - 14.0).abs() < 1e-9);
+    fn voz(t: f64, fuerza: f64) -> Marca {
+        Marca { t, tipo: Tipo::Voz, fuerza, emocion: Some(Emocion::Grito) }
     }
 
     #[test]
-    fn la_camara_lenta_va_en_la_mejor_reaccion() {
-        let p = planear(60.0, &[(10.0, 0.5), (45.0, 1.0)], &opciones());
-        let lentas: Vec<_> = p.tramos.iter().filter(|t| t.velocidad < 1.0).collect();
-        assert_eq!(lentas.len(), 1);
-        assert!(lentas[0].ini < 44.65 && lentas[0].fin > 44.65);
-        assert!((p.duracion() - 14.8).abs() < 1e-9);
+    fn corta_el_tiempo_muerto() {
+        let p = planear(60.0, &[voz(10.0, 0.5), voz(45.0, 1.0)], &Opciones { camara_lenta: false, ..opciones() });
+        assert_eq!(p.tramos.len(), 2);
+        assert_eq!((p.tramos[0].ini, p.tramos[0].fin), (5.5, 12.5));
+        assert!((p.duracion() - 14.0).abs() < 1e-9);
+        // Un ruido del juego conserva menos.
+        let p = planear(60.0, &[Marca { tipo: Tipo::Juego, emocion: None, ..voz(30.0, 1.0) }], &opciones());
+        assert_eq!((p.tramos[0].ini, p.tramos[0].fin, p.golpes.len()), (28.0, 31.5, 0));
+    }
+
+    #[test]
+    fn la_camara_lenta_va_en_la_mejor_reaccion_y_no_salta() {
+        let p = planear(60.0, &[voz(10.0, 0.5), voz(45.0, 1.0)], &opciones());
+        assert_eq!(p.tramos.iter().map(|t| t.lenta).collect::<Vec<_>>(), [None, Some(44.65)]);
+        assert!((p.duracion() - 14.96).abs() < 1e-9);
+        let paso = |t: f64| (p.salida(t + 0.001).unwrap() - p.salida(t).unwrap()) / 0.001;
+        // Corre normal, se frena a menos de la mitad y vuelve, siempre poco a poco.
+        assert!((paso(43.0) - 1.0).abs() < 1e-6 && (paso(46.0) - 1.0).abs() < 1e-6);
+        assert!((paso(44.65) - 2.6).abs() < 0.01);
+        assert!((0..300).all(|i| (paso(43.5 + i as f64 * 0.01) - paso(43.51 + i as f64 * 0.01)).abs() < 0.06));
+    }
+
+    #[test]
+    fn la_risa_rebota_y_no_lleva_camara_lenta() {
+        let risa = |t, fuerza| Marca { emocion: Some(Emocion::Risa), ..voz(t, fuerza) };
+        let p = planear(30.0, &[risa(12.0, 1.0)], &opciones());
+        assert!(p.tramos[0].lenta.is_none() && p.golpes[0].rebota);
+        // Aunque sea lo más fuerte, la cámara lenta se queda con el grito.
+        let p = planear(30.0, &[voz(8.0, 0.4), risa(12.0, 1.0)], &opciones());
+        assert_eq!(p.tramos[0].lenta, Some(7.65));
     }
 
     #[test]
     fn los_acercamientos_caen_dentro_del_video() {
-        let p = planear(30.0, &[(0.1, 1.0), (12.0, 0.7), (29.9, 0.9)], &opciones());
+        let p = planear(30.0, &[voz(0.1, 1.0), voz(12.0, 0.7), voz(29.9, 0.9)], &opciones());
         assert_eq!(p.golpes.len(), 3);
         assert!(p.golpes.iter().all(|g| g.t >= 0.0 && g.t < p.duracion()));
         assert!(p.golpes.windows(2).all(|g| g[0].t < g[1].t));

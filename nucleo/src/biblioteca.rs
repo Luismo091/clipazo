@@ -1,6 +1,7 @@
 //! Los clips guardados: cada MP4 tiene al lado una ficha .json con sus datos.
 
 use crate::detector::Tipo;
+use crate::emocion::Emocion;
 use serde::{Deserialize, Serialize};
 use std::io::{self, ErrorKind};
 use std::path::{Component, Path, PathBuf};
@@ -13,6 +14,9 @@ pub struct Marca {
     pub t: f64,
     pub tipo: Tipo,
     pub fuerza: f64,
+    /// Qué fue. Nada en los clips que todavía no se han escuchado con ese fin.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub emocion: Option<Emocion>,
 }
 
 /// Volumen a lo largo del clip: un carácter por punto, de `0` a `z`.
@@ -152,6 +156,25 @@ pub fn cambiar(carpeta: &Path, clip: &Path, titulo: Option<String>, fijado: Opti
     escribir_ficha(clip, &f)
 }
 
+/// Corrige lo que se creyó de un momento. Sin emoción, lo quita.
+pub fn corregir(carpeta: &Path, clip: &Path, t: f64, emocion: Option<Emocion>) -> io::Result<Ficha> {
+    dentro(carpeta, clip)?;
+    let mut f = leer_ficha(clip)?;
+    let lugar = f.momentos.iter().position(|m| (m.t - t).abs() < 0.001);
+    let i = lugar.ok_or_else(|| io::Error::new(ErrorKind::NotFound, "ese momento ya no está en el clip"))?;
+    match emocion {
+        Some(e) => {
+            let m = &mut f.momentos[i];
+            m.emocion = Some(e);
+            // Si le pones una emoción a un ruido del juego, ahora es cosa tuya.
+            m.tipo = if m.tipo == Tipo::Juego { Tipo::Marca } else { m.tipo };
+        }
+        None => drop(f.momentos.remove(i)),
+    }
+    escribir_ficha(clip, &f)?;
+    Ok(f)
+}
+
 pub fn papelera(carpeta: &Path) -> PathBuf {
     carpeta.join(PAPELERA)
 }
@@ -222,6 +245,25 @@ mod pruebas {
         assert!(listar(&d).is_empty());
         recuperar(&d, &clip).unwrap();
         assert_eq!(listar(&d).len(), 1);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn corrige_y_quita_momentos() {
+        let (d, clip) = preparar("corregir");
+        // Una ficha anterior a las emociones.
+        let vieja = r#"{"juego":"VALORANT","segundos":30,"ancho":1920,"alto":1080,"fps":60,"momentos":[{"t":4.25,"tipo":"voz","fuerza":0.7},{"t":9.1,"tipo":"juego","fuerza":0.4}]}"#;
+        std::fs::write(clip.with_extension("json"), vieja).unwrap();
+        assert!(leer_ficha(&clip).unwrap().momentos.iter().all(|m| m.emocion.is_none()));
+        corregir(&d, &clip, 4.25, Some(Emocion::Rabia)).unwrap();
+        corregir(&d, &clip, 9.1, Some(Emocion::Risa)).unwrap();
+        assert!(std::fs::read_to_string(clip.with_extension("json")).unwrap().contains(r#""emocion": "rabia""#));
+        let m = leer_ficha(&clip).unwrap().momentos;
+        assert_eq!((m[0].tipo, m[0].emocion), (Tipo::Voz, Some(Emocion::Rabia)));
+        assert_eq!((m[1].tipo, m[1].emocion), (Tipo::Marca, Some(Emocion::Risa)));
+        assert_eq!(corregir(&d, &clip, 4.25, None).unwrap().momentos.len(), 1);
+        assert!(corregir(&d, &clip, 4.25, None).is_err());
+        assert!(corregir(&d, &d.join("..").join("x").join("a.mp4"), 9.1, None).is_err());
         std::fs::remove_dir_all(d).unwrap();
     }
 

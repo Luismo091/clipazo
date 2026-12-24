@@ -9,6 +9,7 @@ use anyhow::{Context, Result};
 use clipazo_nucleo::ajustes::{Ajustes, Edicion};
 use clipazo_nucleo::aviso::Aviso as Tono;
 use clipazo_nucleo::detector::{Automatico, Criterio, Momento, Perfil as Voz, Tipo};
+use clipazo_nucleo::emocion::Emocion;
 use clipazo_nucleo::juegos::{reconocer, Perfil, Reglas};
 use clipazo_nucleo::placa::Signo;
 use clipazo_nucleo::{a_segundos, de_segundos, teclas, SEGUNDO};
@@ -50,6 +51,7 @@ pub struct Reciente {
     pub hace: f64,
     pub tipo: Tipo,
     pub fuerza: f32,
+    pub emocion: Option<Emocion>,
 }
 
 /// Lo que la ventana necesita para dibujar la cinta.
@@ -149,7 +151,7 @@ impl Servicio {
         e.momentos = c
             .momentos
             .iter()
-            .map(|m| Reciente { id: m.pts / 10_000, hace: a_segundos(ahora - m.pts), tipo: m.tipo, fuerza: m.fuerza })
+            .map(|m| Reciente { id: m.pts / 10_000, hace: a_segundos(ahora - m.pts), tipo: m.tipo, fuerza: m.fuerza, emocion: m.emocion })
             .filter(|m| m.hace <= v.memoria as f64)
             .collect();
         e.codificador = c.codificador.clone();
@@ -457,7 +459,7 @@ impl Vigia {
     fn marcar(&mut self) {
         let letrero = self.letrero();
         if let Some(p) = &mut self.partida {
-            let m = Momento { pts: ventanas::ahora(), tipo: Tipo::Marca, fuerza: 1.0 };
+            let m = Momento { pts: ventanas::ahora(), tipo: Tipo::Marca, fuerza: 1.0, emocion: None };
             p.sesion.cintas.lock().unwrap().anotar_momento(m);
             p.auto.oir(m, &Criterio { voz: false, juego: false, sensibilidad: 0.0 });
             sonar(Tono::Marca, self.ajustes.sonido.aviso);

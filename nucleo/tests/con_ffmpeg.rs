@@ -2,7 +2,9 @@
 //! Se ejecuta con `cargo test -- --ignored` porque necesita ffmpeg instalado.
 
 use clipazo_nucleo::audio::{de_muestras, BLOQUE};
+use clipazo_nucleo::biblioteca::Marca;
 use clipazo_nucleo::cinta::Paquete;
+use clipazo_nucleo::detector::Tipo;
 use clipazo_nucleo::edicion::{argumentos, planear, Entrada, Formato, Opciones};
 use clipazo_nucleo::exportar::{argumentos as exportar, cortar, Pedido};
 use clipazo_nucleo::mp4::{convertir, escribir, Audio, Video};
@@ -92,7 +94,8 @@ fn los_edits_salen_con_la_duracion_y_el_tamano_planeados() {
     let c = clip(&d);
     for (formato, tamano) in [(Formato::Completo, "1280,720"), (Formato::Vertical, "1080,1920"), (Formato::Cuadrado, "1080,1080")] {
         let o = Opciones { formato, camara_lenta: true, acercar: true, bajar_juego: true, intensidad: 0.6 };
-        let plan = planear(12.0, &[(3.0, 0.6), (8.0, 1.0)], &o);
+        let voz = |t, fuerza| Marca { t, tipo: Tipo::Voz, fuerza, emocion: None };
+        let plan = planear(12.0, &[voz(3.0, 0.6), voz(8.0, 1.0)], &o);
         let salida = d.join("edit.mp4");
         let e = Entrada { archivo: c.to_str().unwrap(), ancho: 1280, alto: 720, fps: 60, pistas: 3 };
         let args = argumentos(&plan, &e, &o, salida.to_str().unwrap(), &["-c:v", "libx264", "-preset", "ultrafast"]);
@@ -100,8 +103,20 @@ fn los_edits_salen_con_la_duracion_y_el_tamano_planeados() {
         assert_eq!(dato(&salida, "v:0", "width,height"), tamano);
         for pista in ["v:0", "a:0"] {
             let dura: f64 = dato(&salida, pista, "duration").parse().unwrap();
-            assert!((dura - plan.duracion()).abs() < 0.15, "{formato:?} {pista}: {dura} y no {}", plan.duracion());
+            assert!((dura - plan.duracion()).abs() < 0.05, "{formato:?} {pista}: {dura} y no {}", plan.duracion());
         }
+    }
+    // Un clip más angosto que un celular también se puede recortar.
+    let angosto = d.join("angosto.mp4");
+    let filtro = ["-vf", "crop=320:720", "-map", "0", "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "copy"];
+    correr("ffmpeg", &[&["-v", "error", "-y", "-i", c.to_str().unwrap()], &filtro[..], &[angosto.to_str().unwrap()]].concat());
+    for (formato, tamano) in [(Formato::Vertical, "1080,1920"), (Formato::Cuadrado, "1080,1080")] {
+        let o = Opciones { formato, camara_lenta: false, acercar: false, bajar_juego: false, intensidad: 0.6 };
+        let salida = d.join("angosto edit.mp4");
+        let e = Entrada { archivo: angosto.to_str().unwrap(), ancho: 320, alto: 720, fps: 60, pistas: 3 };
+        let args = argumentos(&planear(3.0, &[], &o), &e, &o, salida.to_str().unwrap(), &["-c:v", "libx264", "-preset", "ultrafast"]);
+        correr("ffmpeg", &args.iter().map(String::as_str).collect::<Vec<_>>());
+        assert_eq!(dato(&salida, "v:0", "width,height"), tamano);
     }
     std::fs::remove_dir_all(d).unwrap();
 }
