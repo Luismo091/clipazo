@@ -4,8 +4,9 @@
 use clipazo_motor::aviso::sonar;
 use clipazo_motor::servicio::{Estado, Servicio};
 use clipazo_motor::placa::{self, Noticia};
+use clipazo_motor::uso::{Consumo, Medidor};
 use clipazo_motor::{
-    carpeta, editor, escribir_ajustes, leer_ajustes, leer_voz, logos, portapapeles, preservar_ajustes, tarjetas, ventanas,
+    banco, carpeta, editor, escribir_ajustes, leer_ajustes, leer_voz, logos, portapapeles, preservar_ajustes, tarjetas, ventanas,
 };
 use clipazo_nucleo::ajustes::Ajustes;
 use clipazo_nucleo::aviso::Aviso;
@@ -33,6 +34,8 @@ struct Aplicacion {
     ajustes: Mutex<Ajustes>,
     /// Un problema al arrancar que la ventana debe contar.
     aviso: Option<String>,
+    /// Solo existe mientras alguien mira el panel de rendimiento.
+    medidor: Mutex<Option<Medidor>>,
 }
 
 impl Aplicacion {
@@ -226,6 +229,40 @@ fn comparar_graficas(app: State<Aplicacion>) -> R<Vec<tarjetas::Medida>> {
     tarjetas::comparar(&c, (alto * 16 / 9, alto)).map_err(texto)
 }
 
+/// Lo que gasta Clipazo desde la consulta anterior. La primera no tiene con qué comparar.
+#[tauri::command(async)]
+fn consumo(app: State<Aplicacion>) -> Option<Consumo> {
+    let mut m = app.medidor.lock().unwrap();
+    match m.as_mut() {
+        Some(m) => Some(m.medir()),
+        None => {
+            *m = Some(Medidor::default());
+            None
+        }
+    }
+}
+
+#[tauri::command]
+fn soltar_consumo(app: State<Aplicacion>) {
+    *app.medidor.lock().unwrap() = None;
+}
+
+#[tauri::command(async)]
+fn rendimientos() -> Vec<banco::Medicion> {
+    banco::historial()
+}
+
+/// Corre la prueba corta y devuelve todas las mediciones, la nueva al final.
+#[tauri::command(async)]
+fn medir_rendimiento(app: State<Aplicacion>, avance: tauri::ipc::Channel<banco::Paso>) -> R<Vec<banco::Medicion>> {
+    if app.motor.grabando() {
+        return Err("Cierra el juego para medir: la prueba usa la gráfica y te quitaría cuadros".into());
+    }
+    let ajustes = app.ajustes.lock().unwrap().clone();
+    let m = banco::correr(&app.motor, &ajustes, &banco::Plan::CORTO, |p| drop(avance.send(p))).map_err(texto)?;
+    banco::anotar(&m).map_err(texto)
+}
+
 /// La interfaz ya tiene algo dibujado: recién ahora se muestra.
 #[tauri::command]
 fn lista(ventana: tauri::WebviewWindow) {
@@ -348,10 +385,17 @@ fn main() {
             ver_logos,
             graficas,
             comparar_graficas,
+            consumo,
+            soltar_consumo,
+            rendimientos,
+            medir_rendimiento,
             lista,
             mostrar_archivo
         ])
         .on_window_event(|v, e| {
+            if let WindowEvent::Destroyed = e {
+                *v.state::<Aplicacion>().medidor.lock().unwrap() = None;
+            }
             if let (WindowEvent::Focused(foco), Some(w)) = (e, v.app_handle().get_webview_window(VENTANA)) {
                 let atras = !foco;
                 // Un WebView2 antiguo puede no saber hacerlo; no es grave.
@@ -373,7 +417,7 @@ fn main() {
             let motor = Servicio::iniciar(ajustes.clone(), move |e| {
                 let _ = h.emit("motor", e);
             })?;
-            app.manage(Aplicacion { motor, ajustes: Mutex::new(ajustes), aviso });
+            app.manage(Aplicacion { motor, ajustes: Mutex::new(ajustes), aviso, medidor: Mutex::default() });
             vaciar(app.handle());
             limpiar(app.handle());
 

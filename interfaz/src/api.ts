@@ -1,7 +1,7 @@
-import { invoke, isTauri } from '@tauri-apps/api/core';
+import { Channel, invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import type { Api, Evento } from './tipos';
+import type { Api, Evento, Paso } from './tipos';
 
 /** La carpeta de clips, que la ventana lee como si fuera un sitio propio. */
 let carpeta = '';
@@ -35,6 +35,14 @@ const real: Api = {
   },
   graficas: () => invoke('graficas'),
   compararGraficas: () => invoke('comparar_graficas'),
+  consumo: () => invoke('consumo'),
+  soltarConsumo: () => invoke('soltar_consumo'),
+  rendimientos: () => invoke('rendimientos'),
+  medirRendimiento: (alAvanzar) => {
+    const avance = new Channel<Paso>();
+    avance.onmessage = alAvanzar;
+    return invoke('medir_rendimiento', { avance });
+  },
   lista: () => void invoke('lista'),
   ponerMiniatura: (ruta, jpeg) => invoke('poner_miniatura', { ruta, jpeg: Array.from(jpeg) }),
   video: (ruta) => direccion(ruta),

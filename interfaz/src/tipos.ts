@@ -114,6 +114,37 @@ export interface Medida {
   error: string | null;
 }
 
+/** Lo que gasta una parte de Clipazo. */
+export interface Parte {
+  /** Porcentaje de todo el procesador. */
+  cpu: number;
+  /** Lo que de verdad está en la RAM, como en el Administrador de tareas. */
+  ram_mb: number;
+  grafica: { dibujo: number; copia: number; video: number; memoria_mb: number };
+}
+
+export interface Consumo {
+  motor: Parte;
+  ventana: Parte;
+  edits: Parte;
+}
+
+export interface Medicion {
+  fecha: number;
+  version: string;
+  equipo: { enchufado: boolean };
+  /** Lo que usaban los demás programas mientras se medía. */
+  ajeno: number;
+  reposo: Parte;
+  grabando: { fps: number; codificador: string; motor: Parte; cinta_mb: number; cuadros: number; perdidos: number }[];
+  guardar_ms: number;
+}
+
+export interface Paso {
+  titulo: string;
+  avance: number;
+}
+
 export interface Programa {
   exe: string;
   titulo: string;
@@ -141,6 +172,12 @@ export interface Api {
   logos(juegos: string[]): Promise<Record<string, Logo>>;
   graficas(): Promise<Grafica[]>;
   compararGraficas(): Promise<Medida[]>;
+  /** Nada la primera vez: todavía no hay con qué comparar. */
+  consumo(): Promise<Consumo | null>;
+  soltarConsumo(): Promise<void>;
+  /** De la más vieja a la más nueva. */
+  rendimientos(): Promise<Medicion[]>;
+  medirRendimiento(avance: (p: Paso) => void): Promise<Medicion[]>;
   /** La interfaz ya tiene algo que mostrar. */
   lista(): void;
   ponerMiniatura(ruta: string, jpeg: Uint8Array): Promise<void>;
