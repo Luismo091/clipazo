@@ -1,0 +1,348 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Clipazo, aplicación</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&display=swap">
+<style>
+body{margin:0}
+[data-tema]{--bg:#12191c;--pan:#1a2327;--alto:#26333a;--lin:#3a4b53;--txt:#eef3f2;--sua:#a9b8bb;--ac:#ff7a45;--tin:#1a0e07}
+[data-tema=negro]{--bg:#000;--pan:#0e1112;--alto:#1d2224;--lin:#343c3f}
+[data-tema=claro]{--bg:#dfe7e6;--pan:#f5f9f8;--alto:#d3dedd;--lin:#a5b6b6;--txt:#12191c;--sua:#46565a}
+[data-acento=ambar]{--ac:#f2bf3a}
+[data-acento=hielo]{--ac:#74c3f0}
+[data-acento=menta]{--ac:#66cfa0}
+a{color:var(--txt)}a:hover{color:var(--sua)}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+input[type=range],input[type=checkbox]{accent-color:var(--ac)}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid var(--txt);outline-offset:2px}
+.rec,.pos{position:absolute;top:0;left:-8px;width:calc(100% + 16px);height:100%;margin:0;appearance:none;background:none}
+.rec{pointer-events:none}
+.rec::-webkit-slider-thumb{appearance:none;pointer-events:auto;width:16px;height:64px;border:0;border-radius:5px;background:var(--ac);cursor:ew-resize}
+.rec::-moz-range-thumb{pointer-events:auto;width:16px;height:64px;border:0;border-radius:5px;background:var(--ac);cursor:ew-resize}
+.pos::-webkit-slider-thumb{appearance:none;width:16px;height:16px;border:0;border-radius:50%;background:var(--txt);cursor:grab}
+.pos::-moz-range-thumb{width:16px;height:16px;border:0;border-radius:50%;background:var(--txt);cursor:grab}
+.cinta input:focus-visible~div{outline:3px solid var(--txt);outline-offset:4px}
+</style>
+</helmet>
+<div data-tema="{{tema}}" data-acento="{{acento}}" style="min-height: 100vh; box-sizing: border-box; background: var(--bg); color: var(--txt); font-family: Archivo, system-ui, sans-serif; font-size: 15px; line-height: 1.4; font-variant-numeric: tabular-nums; display: flex; flex-direction: column">
+
+<header style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px 28px; padding: 14px 28px">
+  <div style="display: flex; align-items: center; gap: 10px">
+    <svg width="30" height="22" viewBox="0 0 30 22" aria-hidden="true"><rect width="30" height="22" rx="4" fill="var(--ac)"></rect><path d="M14 5L7 11L14 17ZM23 5L16 11L23 17Z" fill="var(--tin)"></path></svg>
+    <span style="font-size: 21px; font-weight: 800; font-stretch: 118%">Clipazo</span>
+  </div>
+  <nav aria-label="Secciones" style="display: flex; gap: 4px">
+    <sc-for list="{{nav}}" as="n" hint-placeholder-count="3">
+      <button onClick="{{n.ir}}" aria-pressed="{{n.on}}" style="min-height: 44px; padding: 0 16px; border: 0; border-radius: 8px; font-weight: 600; background: {{n.fondo}}">{{n.label}}</button>
+    </sc-for>
+  </nav>
+  <div style="margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px">
+    <span style="color: var(--sua)">Jugando <strong style="color: var(--txt)">VALORANT</strong></span>
+    <a href="EnJuego.dc.html" style="min-height: 44px; display: inline-flex; align-items: center; font-weight: 600">Ver dentro del juego</a>
+  </div>
+</header>
+
+<sc-if value="{{enBiblioteca}}" hint-placeholder-val="{{ true }}">
+<section aria-label="Cinta de repetición" style="margin: 0 28px; padding: 18px 20px; background: var(--pan); border-radius: 14px; display: flex; flex-wrap: wrap; gap: 18px 24px; align-items: center">
+  <div style="flex: 999 1 520px; min-width: 0; display: flex; flex-direction: column; gap: 8px">
+    <div class="cinta" style="position: relative; height: 76px">
+      <input type="range" aria-label="Segundos hacia atrás que se guardan" min="5" max="{{buffer}}" step="5" value="{{largo}}" onChange="{{cambiarLargo}}" style="position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; direction: rtl; cursor: ew-resize; z-index: 2">
+      <div style="position: absolute; inset: 0; border-radius: 8px; display: flex; align-items: center; gap: 3px">
+        <sc-for list="{{barras}}" as="b" hint-placeholder-count="80">
+          <span style="flex: 1 1 0; height: {{b.h}}; background: {{b.color}}; border-radius: 2px"></span>
+        </sc-for>
+      </div>
+      <div style="position: absolute; top: -4px; bottom: -4px; right: {{marcaPos}}; width: 4px; border-radius: 2px; background: var(--txt); z-index: 1"></div>
+    </div>
+    <div style="display: flex; justify-content: space-between; color: var(--sua); font-size: 14px">
+      <span>hace {{bufferTxt}}</span><span>{{cintaTxt}}</span><span>ahora</span>
+    </div>
+  </div>
+  <div style="flex: 1 0 250px; display: flex; flex-direction: column; gap: 10px">
+    <button onClick="{{guardar}}" style="min-height: 60px; padding: 0 18px; border: 0; border-radius: 10px; background: var(--ac); color: var(--tin); display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 18px; font-weight: 700">
+      <span>{{guardarTxt}}</span><kbd style="font: inherit; font-size: 14px; padding: 3px 9px; border-radius: 5px; border: 1.5px solid var(--tin)">{{teclaGuardar}}</kbd>
+    </button>
+    <div style="display: flex; gap: 6px">
+      <sc-for list="{{atajosLargo}}" as="o" hint-placeholder-count="4">
+        <button onClick="{{o.usar}}" aria-pressed="{{o.on}}" style="flex: 1; min-height: 44px; border: 1.5px solid {{o.borde}}; border-radius: 8px; background: transparent; font-weight: 600">{{o.label}}</button>
+      </sc-for>
+    </div>
+  </div>
+</section>
+<main style="padding: 24px 28px 40px; display: flex; flex-direction: column; gap: 26px">
+  <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px">
+    <h1 style="margin: 0 14px 0 0; font-size: 28px; font-weight: 800; font-stretch: 112%">Tus clips</h1>
+    <sc-for list="{{filtros}}" as="f" hint-placeholder-count="5">
+      <button onClick="{{f.usar}}" aria-pressed="{{f.on}}" style="min-height: 44px; padding: 0 14px; border-radius: 22px; border: 1.5px solid {{f.borde}}; background: {{f.fondo}}; font-weight: 600">{{f.label}}</button>
+    </sc-for>
+    <label style="margin-left: auto; display: flex; align-items: center; gap: 10px">Buscar
+      <input type="search" value="{{busca}}" onChange="{{cambiarBusca}}" style="width: 180px; min-height: 44px; box-sizing: border-box; padding: 0 12px; border: 1.5px solid var(--lin); border-radius: 8px; background: var(--pan)">
+    </label>
+  </div>
+  <sc-if value="{{hayBorrado}}" hint-placeholder-val="{{ false }}"><div role="status" style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 8px 8px 8px 18px; background: var(--alto); border-radius: 10px"><span style="flex: 1 1 200px">{{borradoTxt}}</span><button onClick="{{deshacer}}" style="min-height: 44px; padding: 0 16px; border: 0; border-radius: 8px; background: var(--txt); color: var(--bg); font-weight: 700">Deshacer</button></div></sc-if>
+  <sc-if value="{{vacio}}" hint-placeholder-val="{{ false }}">
+    <p style="margin: 0; padding: 40px 0; font-size: 18px; color: var(--sua)">Ningún clip coincide. Cambia el filtro o guarda uno nuevo desde la cinta.</p>
+  </sc-if>
+  <sc-for list="{{grupos}}" as="g" hint-placeholder-count="2">
+    <section style="display: flex; flex-direction: column; gap: 12px">
+      <div style="display: flex; align-items: baseline; gap: 12px"><h2 style="margin: 0; font-size: 18px; font-weight: 700">{{g.dia}}</h2><span style="color: var(--sua)">{{g.resumen}}</span></div>
+      <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(268px, 1fr)); gap: 18px">
+        <sc-for list="{{g.clips}}" as="c" hint-placeholder-count="4">
+          <article style="background: var(--pan); border-radius: 12px; overflow: hidden; display: flex; flex-direction: column">
+            <button onClick="{{c.abrir}}" aria-label="{{c.abrirTxt}}" style="position: relative; display: block; width: 100%; padding: 0; border: 0; background: none; outline-offset: -4px">
+              <svg viewBox="{{c.vista}}" preserveAspectRatio="xMidYMid slice" aria-hidden="true" style="display: block; width: 100%; aspect-ratio: 16 / 9"><rect width="160" height="90" fill="{{c.e.cielo}}"></rect><circle cx="{{c.e.x}}" cy="{{c.e.y}}" r="{{c.e.halo}}" fill="{{c.e.luz}}" opacity="0.22"></circle><path d="{{c.e.lejos}}" fill="{{c.e.medio}}"></path><circle cx="{{c.e.x}}" cy="{{c.e.y}}" r="{{c.e.r}}" fill="{{c.e.luz}}"></circle><path d="{{c.e.cerca}}" fill="{{c.e.suelo}}"></path></svg>
+              <span style="position: absolute; right: 10px; bottom: 10px; padding: 2px 8px; border-radius: 5px; background: #0b0f11; color: #fff; font-size: 14px; font-weight: 600">{{c.dur}}</span>
+            </button>
+            <div style="padding: 12px 6px 12px 14px; display: flex; align-items: center; gap: 6px">
+              <div style="flex: 1; min-width: 0"><div style="font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{c.titulo}}</div><div style="color: var(--sua); font-size: 14px">{{c.detalle}}</div></div>
+              <button onClick="{{c.fijar}}" aria-pressed="{{c.fav}}" aria-label="{{c.favTxt}}" style="width: 44px; height: 44px; flex: none; border: 0; background: none; display: grid; place-items: center"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 2H15V18L10 14L5 18Z" fill="{{c.favColor}}" stroke="var(--txt)" stroke-width="1.6" stroke-linejoin="round"></path></svg></button>
+            </div>
+          </article>
+        </sc-for>
+      </div>
+    </section>
+  </sc-for>
+</main>
+</sc-if>
+
+<sc-if value="{{enEditor}}" hint-placeholder-val="{{ false }}">
+<main style="padding: 8px 28px 32px; display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start">
+  <div style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 14px">
+    <div style="display: flex; align-items: center; gap: 8px">
+      <button onClick="{{volver}}" aria-label="Volver a la biblioteca" style="width: 44px; height: 44px; flex: none; border: 0; border-radius: 8px; background: var(--pan); display: grid; place-items: center"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M17 10H4M9 4L3.5 10L9 16" fill="none" stroke="var(--txt)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path></svg></button>
+      <div style="flex: 1; min-width: 0; padding-left: 8px"><h1 style="margin: 0; line-height: 1.2"><input type="text" aria-label="Nombre del clip" value="{{ed.titulo}}" onChange="{{ed.renombrar}}" style="width: 100%; box-sizing: border-box; padding: 2px 0; border: 0; border-bottom: 1.5px dashed var(--lin); background: transparent; font-size: 24px; font-weight: 800; font-stretch: 112%"></h1><div style="color: var(--sua); margin-top: 3px">{{ed.detalle}}</div></div>
+      <button onClick="{{ed.fijar}}" aria-pressed="{{ed.fav}}" aria-label="{{ed.favTxt}}" style="width: 44px; height: 44px; flex: none; border: 0; background: none; display: grid; place-items: center"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 2H15V18L10 14L5 18Z" fill="{{ed.favColor}}" stroke="var(--txt)" stroke-width="1.6" stroke-linejoin="round"></path></svg></button>
+      <button onClick="{{ed.borrar}}" aria-label="Eliminar clip" style="width: 44px; height: 44px; flex: none; border: 0; background: none; display: grid; place-items: center"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5H17M8 5V2.5H12V5M5 5L6 17.5H14L15 5M8.4 8.5V14M11.6 8.5V14" fill="none" stroke="var(--txt)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg></button>
+    </div>
+    <div style="width: 100%; aspect-ratio: 16 / 9; max-height: 420px; background: #000; border-radius: 12px; overflow: hidden; display: flex; justify-content: center">
+      <div style="position: relative; height: 100%; aspect-ratio: {{ed.razon}}">
+        <svg viewBox="{{ed.toma}}" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Vista previa del clip" style="display: block; width: 100%; height: 100%"><rect x="-20" y="-20" width="200" height="130" fill="{{ed.e.cielo}}"></rect><circle cx="{{ed.e.x}}" cy="{{ed.e.y}}" r="{{ed.e.halo}}" fill="{{ed.e.luz}}" opacity="0.22"></circle><path d="{{ed.e.lejos}}" fill="{{ed.e.medio}}"></path><circle cx="{{ed.e.x}}" cy="{{ed.e.y}}" r="{{ed.e.r}}" fill="{{ed.e.luz}}"></circle><path d="{{ed.e.cerca}}" fill="{{ed.e.suelo}}"></path></svg>
+        <sc-if value="{{ed.hayTexto}}" hint-placeholder-val="{{ false }}"><div style="position: absolute; left: 6%; right: 6%; bottom: 9%; text-align: center"><span style="display: inline-block; padding: 4px 14px; border-radius: 6px; background: #0b0f11; color: #fff; font-size: 24px; font-weight: 800; line-height: 1.25; overflow-wrap: anywhere">{{texto}}</span></div></sc-if>
+      </div>
+    </div>
+    <section aria-label="Línea de tiempo" style="background: var(--pan); border-radius: 14px; padding: 10px 24px 20px">
+      <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px">
+        <span style="flex: 1 0 120px"><strong>{{ed.posTxt}}</strong> <span style="color: var(--sua)">de {{ed.segTxt}}</span></span>
+        <div style="display: flex; align-items: center; gap: 6px">
+          <button onClick="{{ed.atras}}" aria-label="Retroceder 5 segundos" style="min-width: 52px; min-height: 44px; border: 0; border-radius: 8px; background: transparent; font-weight: 700">−5 s</button>
+          <button onClick="{{ed.play}}" aria-label="{{ed.playTxt}}" style="width: 48px; height: 48px; border: 0; border-radius: 50%; background: var(--txt); display: grid; place-items: center"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="{{ed.playIcono}}" fill="var(--bg)"></path></svg></button>
+          <button onClick="{{ed.adelante}}" aria-label="Avanzar 5 segundos" style="min-width: 52px; min-height: 44px; border: 0; border-radius: 8px; background: transparent; font-weight: 700">+5 s</button>
+        </div>
+        <div style="flex: 1 0 170px; text-align: right"><button onClick="{{ed.ajustar}}" style="min-height: 44px; padding: 0 14px; border: 1.5px solid var(--lin); border-radius: 8px; background: transparent; font-weight: 600">Recortar a la jugada</button></div>
+      </div>
+      <div style="position: relative; margin-top: 6px">
+        <div style="position: relative; height: 26px">
+          <sc-for list="{{ed.reglas}}" as="t" hint-placeholder-count="6"><span aria-hidden="true" style="position: absolute; left: {{t.x}}; transform: translateX(-50%); color: var(--sua); font-size: 13px">{{t.label}}</span></sc-for>
+          <input class="pos" type="range" aria-label="Posición" min="0" max="{{ed.seg}}" step="0.1" value="{{ed.pos}}" onChange="{{ed.mover}}">
+        </div>
+        <div style="position: relative; height: 44px">
+          <sc-for list="{{ed.marcas}}" as="m" hint-placeholder-count="3"><button onClick="{{m.ir}}" aria-label="{{m.label}}" title="{{m.label}}" style="position: absolute; left: {{m.x}}; transform: translateX(-50%); width: 44px; height: 44px; padding: 0; border: 0; background: none; display: grid; place-items: center"><svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="12.5" fill="var(--alto)"></circle><path d="{{m.icono}}" fill="var(--txt)"></path></svg></button></sc-for>
+        </div>
+        <div aria-hidden="true" style="height: 24px; display: flex; align-items: flex-end; gap: 2px; margin-bottom: 4px"><sc-for list="{{ed.barras}}" as="b" hint-placeholder-count="80"><span style="flex: 1 1 0; height: {{b.h}}; background: {{b.color}}; border-radius: 1px"></span></sc-for></div>
+        <div style="position: relative; height: 64px">
+          <div aria-hidden="true" style="position: absolute; inset: 0; display: flex; border-radius: 6px; overflow: hidden"><sc-for list="{{ed.cuadros}}" as="q" hint-placeholder-count="8"><svg viewBox="{{q.vista}}" preserveAspectRatio="xMidYMid slice" style="flex: 1 1 0; min-width: 0; height: 64px"><rect x="-20" y="-20" width="200" height="130" fill="{{ed.e.cielo}}"></rect><path d="{{ed.e.lejos}}" fill="{{ed.e.medio}}"></path><circle cx="{{ed.e.x}}" cy="{{ed.e.y}}" r="{{ed.e.r}}" fill="{{ed.e.luz}}"></circle><path d="{{ed.e.cerca}}" fill="{{ed.e.suelo}}"></path></svg></sc-for></div>
+          <div aria-hidden="true" style="position: absolute; top: 0; bottom: 0; left: 0; width: {{ed.iniX}}; background: var(--pan); opacity: 0.78"></div>
+          <div aria-hidden="true" style="position: absolute; top: 0; bottom: 0; right: 0; left: {{ed.finX}}; background: var(--pan); opacity: 0.78"></div>
+          <div aria-hidden="true" style="position: absolute; top: 0; bottom: 0; left: {{ed.iniX}}; width: {{ed.anchoX}}; box-sizing: border-box; border-block: 4px solid var(--ac)"></div>
+          <input class="rec" type="range" aria-label="Inicio del recorte" min="0" max="{{ed.seg}}" step="0.1" value="{{ed.ini}}" onChange="{{ed.cambiarIni}}">
+          <input class="rec" type="range" aria-label="Final del recorte" min="0" max="{{ed.seg}}" step="0.1" value="{{ed.fin}}" onChange="{{ed.cambiarFin}}">
+        </div>
+        <div aria-hidden="true" style="position: absolute; top: 14px; bottom: -6px; left: {{ed.posX}}; width: 3px; margin-left: -1.5px; border-radius: 2px; background: var(--txt); pointer-events: none"></div>
+      </div>
+    </section>
+  </div>
+  <aside style="flex: 1 0 300px; box-sizing: border-box; background: var(--pan); border-radius: 14px; padding: 18px 20px 20px; display: flex; flex-direction: column; gap: 10px">
+    <h2 style="margin: 0; font-size: 16px">Recorte</h2>
+    <div role="group" aria-label="Recorte" style="display: flex; gap: 6px"><sc-for list="{{recortes}}" as="r" hint-placeholder-count="3"><button onClick="{{r.usar}}" aria-pressed="{{r.on}}" style="flex: 1; min-height: 64px; padding: 6px; border: 1.5px solid {{r.borde}}; border-radius: 8px; background: {{r.fondo}}; font-weight: 600; font-size: 14px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px"><span style="height: 20px; aspect-ratio: {{r.razon}}; border: 2px solid var(--txt); border-radius: 3px; box-sizing: border-box"></span>{{r.label}}</button></sc-for></div>
+    <label style="display: flex; flex-direction: column; gap: 6px; margin-top: 6px; font-weight: 700; font-size: 16px">Texto<input type="text" value="{{texto}}" onChange="{{cambiarTexto}}" maxlength="60" placeholder="Escribe sobre el video" style="min-height: 44px; box-sizing: border-box; padding: 0 12px; border: 1.5px solid var(--lin); border-radius: 8px; background: var(--bg); font-size: 15px; font-weight: 500"></label>
+    <h2 style="margin: 6px 0 0; font-size: 16px">Audio</h2>
+    <sc-for list="{{mezcla}}" as="p" hint-placeholder-count="3"><div style="display: flex; align-items: center; gap: 10px"><span style="flex: 0 0 92px">{{p.label}}</span><input type="range" aria-label="{{p.volTxt}}" min="0" max="100" value="{{p.vol}}" onChange="{{p.cambiar}}" style="flex: 1; min-width: 0; height: 28px; margin: 0"><button onClick="{{p.callar}}" aria-pressed="{{p.mudo}}" aria-label="{{p.mudoTxt}}" style="width: 44px; height: 44px; flex: none; border: 0; background: none; display: grid; place-items: center"><svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><path d="M3 8.5H6.5L11 4.5V17.5L6.5 13.5H3Z" fill="var(--txt)"></path><path d="{{p.icono}}" fill="none" stroke="var(--txt)" stroke-width="1.8" stroke-linecap="round"></path></svg></button></div></sc-for>
+    <h2 style="margin: 6px 0 0; font-size: 16px">Guardar como</h2>
+    <sc-for list="{{destinos}}" as="d" hint-placeholder-count="2"><button onClick="{{d.usar}}" aria-pressed="{{d.on}}" style="text-align: left; padding: 10px 14px; border: 1.5px solid {{d.borde}}; border-radius: 10px; background: {{d.fondo}}"><span style="display: block; font-weight: 700">{{d.label}}</span><span style="display: block; color: var(--sua); font-size: 14px">{{d.nota}}</span></button></sc-for>
+    <div style="display: flex; justify-content: space-between; margin: 6px 0"><span style="color: var(--sua)">{{ed.durTxt}}</span><strong>{{ed.pesoTxt}}</strong></div>
+    <button onClick="{{exportar}}" style="min-height: 52px; border: 0; border-radius: 10px; background: var(--ac); color: var(--tin); font-size: 17px; font-weight: 700">{{exportarTxt}}</button>
+  </aside>
+</main>
+</sc-if>
+
+<sc-if value="{{enAjustes}}" hint-placeholder-val="{{ false }}">
+<main style="padding: 24px 28px 40px; display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start">
+  <nav aria-label="Ajustes" style="flex: 1 0 170px; display: flex; flex-direction: column; gap: 4px">
+    <sc-for list="{{secciones}}" as="s" hint-placeholder-count="5">
+      <button onClick="{{s.ir}}" aria-pressed="{{s.on}}" style="min-height: 44px; padding: 0 14px; border: 0; border-radius: 8px; text-align: left; font-weight: 600; background: {{s.fondo}}">{{s.label}}</button>
+    </sc-for>
+  </nav>
+  <div style="flex: 999 1 480px; min-width: 0; display: flex; flex-direction: column; gap: 22px">
+    <h1 style="margin: 0; font-size: 28px; font-weight: 800; font-stretch: 112%">{{seccionTxt}}</h1>
+    <sc-if value="{{aj.captura}}" hint-placeholder-val="{{ true }}">
+      <div role="group" aria-label="Modo de captura" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px"><sc-for list="{{modos}}" as="m" hint-placeholder-count="3"><button onClick="{{m.usar}}" aria-pressed="{{m.on}}" style="min-height: 150px; padding: 16px; border: 2px solid {{m.borde}}; border-radius: 12px; background: var(--pan); text-align: left; display: flex; flex-direction: column; justify-content: flex-start; gap: 6px"><span style="width: 100%; display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px"><svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="{{m.icono}}" fill="none" stroke="var(--txt)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path></svg><span style="width: 20px; height: 20px; box-sizing: border-box; border-radius: 50%; border: {{m.punto}}"></span></span><span style="font-size: 16px; font-weight: 700">{{m.label}}</span><span style="color: var(--sua)">{{m.nota}}</span></button></sc-for></div>
+      <sc-if value="{{esAuto}}" hint-placeholder-val="{{ false }}"><div style="display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; background: var(--pan); border-radius: 12px"><span style="font-weight: 700">Guardar por su cuenta cuando</span><sc-for list="{{disparos}}" as="r" hint-placeholder-count="3"><label style="display: flex; align-items: center; gap: 14px; min-height: 48px"><input type="checkbox" checked="{{r.on}}" onChange="{{r.alternar}}" style="width: 22px; height: 22px; margin: 0; flex: none"><span><strong style="display: block; font-weight: 600">{{r.label}}</strong><span style="color: var(--sua); font-size: 14px">{{r.nota}}</span></span></label></sc-for></div></sc-if>
+      <label style="display: flex; flex-direction: column; gap: 6px"><span style="font-weight: 700">Memoria de la cinta: {{bufferTxt}}</span><span style="color: var(--sua)">Lo que la aplicación recuerda mientras juegas. Vive en la RAM y no desgasta el disco.</span><input type="range" min="30" max="300" step="30" value="{{buffer}}" onChange="{{cambiarBuffer}}" style="width: 100%; height: 28px; margin: 0"></label>
+      <sc-for list="{{opciones}}" as="op" hint-placeholder-count="4">
+        <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px"><div style="flex: 1 1 200px"><div style="font-weight: 700">{{op.label}}</div><div style="color: var(--sua)">{{op.nota}}</div></div>
+          <div role="group" aria-label="{{op.label}}" style="display: flex; gap: 4px; padding: 4px; background: var(--pan); border-radius: 10px"><sc-for list="{{op.vals}}" as="v" hint-placeholder-count="3"><button onClick="{{v.usar}}" aria-pressed="{{v.on}}" style="min-height: 44px; padding: 0 16px; border: 0; border-radius: 7px; font-weight: 600; background: {{v.fondo}}; color: {{v.tinta}}">{{v.label}}</button></sc-for></div>
+        </div>
+      </sc-for>
+    </sc-if>
+    <sc-if value="{{aj.audio}}" hint-placeholder-val="{{ false }}">
+      <p style="margin: 0; color: var(--sua)">Cada fuente queda en su propia pista, así puedes silenciar el micrófono después de grabar.</p>
+      <sc-for list="{{pistas}}" as="p" hint-placeholder-count="3"><div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; padding: 14px 16px; background: var(--pan); border-radius: 10px"><label style="flex: 1 0 170px; min-height: 44px; display: flex; align-items: center; gap: 12px; font-weight: 700"><input type="checkbox" checked="{{p.on}}" onChange="{{p.alternar}}" style="width: 22px; height: 22px; margin: 0">{{p.label}}</label><input type="range" aria-label="{{p.volTxt}}" min="0" max="100" value="{{p.vol}}" onChange="{{p.cambiar}}" style="flex: 3 1 180px; height: 28px; margin: 0"><span style="width: 46px; text-align: right">{{p.vol}} %</span></div></sc-for>
+    </sc-if>
+    <sc-if value="{{aj.atajos}}" hint-placeholder-val="{{ false }}">
+      <p style="margin: 0; color: var(--sua)">Toca un atajo y presiona la tecla nueva. Escape cancela.</p>
+      <sc-for list="{{atajos}}" as="k" hint-placeholder-count="4"><div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px"><div><div style="font-weight: 700">{{k.label}}</div><div style="color: var(--sua)">{{k.nota}}</div></div><div style="display: flex; align-items: center; gap: 6px"><sc-if value="{{k.cambiado}}" hint-placeholder-val="{{ false }}"><button onClick="{{k.volver}}" style="min-height: 44px; padding: 0 12px; border: 0; background: none; color: var(--sua); font-weight: 600">Restablecer</button></sc-if><button onClick="{{k.oir}}" onKeyDown="{{k.tecla}}" onBlur="{{k.soltar}}" aria-label="{{k.aria}}" style="min-width: 170px; min-height: 48px; padding: 0 10px; border: 1.5px solid {{k.borde}}; border-radius: 8px; background: var(--pan); font-weight: 700; display: flex; align-items: center; justify-content: center; gap: 6px"><sc-for list="{{k.partes}}" as="p" hint-placeholder-count="1"><span style="padding: 3px 10px; border-radius: 5px; background: {{k.tapa}}">{{p}}</span></sc-for></button></div></div></sc-for>
+    </sc-if>
+    <sc-if value="{{aj.disco}}" hint-placeholder-val="{{ false }}">
+      <label style="display: flex; flex-direction: column; gap: 6px"><span style="font-weight: 700">Espacio máximo para clips: {{limite}} GB</span><span style="color: var(--sua)">Caben unos {{caben}} clips de {{largoTxt}} con la calidad actual.</span><input type="range" min="5" max="100" step="5" value="{{limite}}" onChange="{{cambiarLimite}}" style="width: 100%; height: 28px; margin: 0"></label>
+      <sc-for list="{{reglas}}" as="r" hint-placeholder-count="2"><label style="display: flex; align-items: center; gap: 14px; min-height: 44px"><input type="checkbox" checked="{{r.on}}" onChange="{{r.alternar}}" style="width: 22px; height: 22px; margin: 0; flex: none"><span><strong style="display: block">{{r.label}}</strong><span style="color: var(--sua)">{{r.nota}}</span></span></label></sc-for>
+    </sc-if>
+    <sc-if value="{{aj.apariencia}}" hint-placeholder-val="{{ false }}">
+      <div style="font-weight: 700">Tema</div>
+      <div style="display: flex; flex-wrap: wrap; gap: 10px"><sc-for list="{{temas}}" as="t" hint-placeholder-count="3"><button onClick="{{t.usar}}" aria-pressed="{{t.on}}" style="flex: 1 0 130px; padding: 10px; border: 2px solid {{t.borde}}; border-radius: 12px; background: var(--pan); font-weight: 600"><span data-tema="{{t.id}}" data-acento="{{acento}}" style="display: flex; flex-direction: column; gap: 6px; padding: 12px; margin-bottom: 8px; border-radius: 6px; background: var(--bg)"><span style="height: 12px; width: 60%; border-radius: 3px; background: var(--ac)"></span><span style="height: 24px; border-radius: 3px; background: var(--alto)"></span></span>{{t.label}}</button></sc-for></div>
+      <div style="font-weight: 700">Color principal</div>
+      <div style="display: flex; flex-wrap: wrap; gap: 10px"><sc-for list="{{acentos}}" as="t" hint-placeholder-count="4"><button onClick="{{t.usar}}" aria-pressed="{{t.on}}" style="min-height: 48px; padding: 0 16px 0 10px; border: 2px solid {{t.borde}}; border-radius: 24px; background: var(--pan); font-weight: 600; display: flex; align-items: center; gap: 10px"><span data-tema="{{tema}}" data-acento="{{t.id}}" style="width: 26px; height: 26px; border-radius: 50%; background: var(--ac)"></span>{{t.label}}</button></sc-for></div>
+    </sc-if>
+  </div>
+  <aside style="flex: 1 0 240px; box-sizing: border-box; background: var(--pan); border-radius: 14px; padding: 20px; display: flex; flex-direction: column; gap: 14px">
+    <h2 style="margin: 0; font-size: 18px">Lo que te cuesta</h2>
+    <div><div style="font-size: 32px; font-weight: 800; font-stretch: 112%">{{ramTxt}}</div><div style="color: var(--sua)">de RAM para la cinta de {{bufferTxt}}</div></div>
+    <div><div style="font-size: 32px; font-weight: 800; font-stretch: 112%">{{clipTxt}}</div><div style="color: var(--sua)">por cada clip de {{largoTxt}}</div></div>
+    <div style="color: var(--sua)">Video a {{mbpsTxt}} Mbps. Codifica la tarjeta gráfica, no el procesador.</div>
+  </aside>
+</main>
+</sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":940}}'>
+const ESC = {
+  cueva: { cielo: '#33203c', medio: '#1d1226', suelo: '#120a18', luz: '#f7a63c', x: 92, y: 50, r: 7, halo: 30, lejos: 'M0 0H160V30L140 22L128 42L112 18L92 30L78 14L60 38L44 20L26 34L12 18L0 38Z', cerca: 'M0 90V66L20 58L38 68L58 56L80 64L104 54L126 66L144 56L160 64V90Z' },
+  ciudad: { cielo: '#2a5c8f', medio: '#1b3a60', suelo: '#0e2038', luz: '#ffe3a1', x: 120, y: 20, r: 8, halo: 22, lejos: 'M0 90V48H14V36H28V52H40V28H56V46H70V20H84V50H98V34H114V54H128V40H144V50H160V90Z', cerca: 'M0 90V74H46L54 66H112L120 74H160V90Z' },
+  casa: { cielo: '#24413a', medio: '#13241f', suelo: '#0a1512', luz: '#d9f27e', x: 104, y: 56, r: 5, halo: 20, lejos: 'M34 90V46L80 20L126 46V90Z', cerca: 'M0 90V80H70V60H90V80H160V90Z' },
+  sitio: { cielo: '#7fa39b', medio: '#46675f', suelo: '#1c2f2b', luz: '#ff7466', x: 84, y: 47, r: 3.5, halo: 13, lejos: 'M-20 110V30H50V12H66V34H102V20H128V40H180V110Z', cerca: 'M-20 110V72H26V54H58V72H106V60H138V72H180V110Z' }
+};
+const JUEGOS = { drg: ['Deep Rock Galactic', 'cueva'], riv: ['Marvel Rivals', 'ciudad'], pha: ['Phasmophobia', 'casa'], val: ['VALORANT', 'sitio'] };
+const MARCA = { jugada: ['Jugada', 'M13 5L15.3 10.2L21 10.8L16.7 14.5L18 20L13 17.1L8 20L9.3 14.5L5 10.8L10.7 10.2Z'], voz: ['Grito en el chat', 'M6 7H20V16H13L9 20V16H6Z'], tuya: ['Marcado por ti', 'M8.5 6H17.5V20L13 16.5L8.5 20Z'] };
+const BASE = { guardar: 'F8', sesion: 'F9', marcar: 'F7', panel: 'Alt+F8' };
+const num = (n, d) => n.toLocaleString('es-CO', { maximumFractionDigits: d || 0 });
+const fino = (s) => { const d = Math.round(s * 10); return reloj(Math.floor(d / 10)) + ',' + d % 10; };
+const peso = (mb) => mb >= 1000 ? num(mb / 1000, 1) + ' GB' : num(mb, mb < 10 ? 1 : 0) + ' MB';
+const reloj = (s) => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
+const tiempo = (s) => s < 60 ? s + ' s' : (s % 60 ? reloj(s) + ' min' : s / 60 + ' min');
+const onda = (i) => { const r = Math.abs(Math.sin(i * 12.9898) * 43758.5453) % 1; const p = Math.max(0, Math.sin(i * 0.11) * Math.sin(i * 0.037 + 1)); return Math.round(12 + r * 26 + p * 60); };
+
+class Component extends DCLogic {
+  state = {
+    vista: 'biblioteca', seccion: 'captura', tema: 'grafito', acento: 'brasa', tic: 0, largo: 30, buffer: 120, guardado: false,
+    filtro: 'todos', busca: '', abierto: 1, ini: 6, fin: 24.5, destino: 'original', exportado: false, oyendo: null, limite: 20,
+    cfg: { res: '1080p', fps: '60', codec: 'H.264', cal: 'Alta' },
+    pistas: [{ id: 'juego', label: 'Juego', on: true, vol: 100 }, { id: 'mic', label: 'Micrófono', on: true, vol: 80 }, { id: 'voz', label: 'Chat de voz', on: true, vol: 70 }],
+    teclas: { ...BASE }, modo: 'auto', disparos: { jugada: true, voz: true, sonido: false }, pos: 6, corre: false, recorte: 'todo', texto: '', borrado: null,
+    mezcla: { juego: [100, false], mic: [80, false], voz: [70, false] },
+    reglas: { limpiar: true, soloJuego: true },
+    clips: [
+      { id: 1, dia: 'Hoy', j: 'val', titulo: 'Clutch con un segundo', hora: '9:42 p. m.', seg: 30, fav: true, auto: true, vista: '0 0 160 90', m: [['jugada', 9], ['voz', 14], ['jugada', 21]] },
+      { id: 2, dia: 'Hoy', j: 'val', titulo: 'Cuatro bajas en B', hora: '9:18 p. m.', seg: 15, fav: false, vista: '36 16 112 63', m: [['jugada', 5], ['jugada', 10]] },
+      { id: 3, dia: 'Hoy', j: 'drg', titulo: 'Enjambre en la extracción', hora: '7:05 p. m.', seg: 60, fav: true, vista: '0 0 160 90', m: [['voz', 22], ['tuya', 41]] },
+      { id: 4, dia: 'Ayer', j: 'riv', titulo: 'Triple baja en el punto', hora: '10:51 p. m.', seg: 30, fav: true, vista: '0 0 160 90', m: [['jugada', 18]] },
+      { id: 5, dia: 'Ayer', j: 'riv', titulo: 'Remontada en tiempo extra', hora: '10:20 p. m.', seg: 90, fav: false, vista: '30 8 120 68', m: [['jugada', 30], ['voz', 62]] },
+      { id: 6, dia: 'Ayer', j: 'pha', titulo: 'Se apagó la luz', hora: '8:33 p. m.', seg: 30, fav: false, auto: true, vista: '0 0 160 90', m: [['voz', 12]] },
+      { id: 7, dia: 'Ayer', j: 'pha', titulo: 'Todos al camión', hora: '8:10 p. m.', seg: 60, fav: false, vista: '28 18 112 63', m: [['voz', 35], ['tuya', 48]] }
+    ]
+  };
+  componentDidMount() {
+    this.mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    this.mover = () => { clearInterval(this.reloj); if (!this.mq.matches) this.reloj = setInterval(() => this.setState((s) => ({ tic: s.tic + 1 })), 1000); };
+    this.mover(); this.mq.addEventListener('change', this.mover);
+  }
+  parar() { clearInterval(this.cabeza); if (this.state.corre) this.setState({ corre: false }); }
+  play() {
+    if (this.state.corre) return this.parar();
+    clearInterval(this.cabeza);
+    this.setState((s) => ({ corre: true, pos: s.pos >= s.fin - 0.1 || s.pos < s.ini ? s.ini : s.pos }));
+    this.cabeza = setInterval(() => { if (this.state.pos + 0.1 >= this.state.fin) { this.setState((s) => ({ pos: s.fin })); this.parar(); } else this.setState((s) => ({ pos: s.pos + 0.1 })); }, 100);
+  }
+  componentWillUnmount() { clearInterval(this.reloj); clearInterval(this.cabeza); clearTimeout(this.aviso); this.mq.removeEventListener('change', this.mover); }
+  mbps() {
+    const c = this.state.cfg;
+    return { Ligera: 10, Alta: 20, Máxima: 35 }[c.cal] * { '30': 0.65, '60': 1, '120': 1.5 }[c.fps] * { 'H.264': 1, HEVC: 0.7, AV1: 0.6 }[c.codec] * { '720p': 0.5, '1080p': 1 }[c.res];
+  }
+  guardar() {
+    if (this.state.modo === 'apagado') return this.setState({ modo: 'manual' });
+    this.setState((s) => ({ vista: 'biblioteca', filtro: 'todos', busca: '', guardado: true, clips: [{ id: Date.now(), dia: 'Hoy', j: 'val', titulo: 'Clip sin nombre', hora: 'ahora', seg: s.largo, fav: false, vista: '20 6 128 72', m: [['tuya', s.largo - 3]] }, ...s.clips] }));
+    clearTimeout(this.aviso); this.aviso = setTimeout(() => this.setState({ guardado: false }), 1600);
+  }
+  renderVals() {
+    const s = this.state, set = (o) => () => this.setState(o), mbps = this.mbps();
+    const marca = (on) => ({ on, borde: on ? 'var(--ac)' : 'var(--lin)', fondo: on ? 'var(--alto)' : 'transparent' });
+    const activo = s.modo !== 'apagado', N = 80, paso = s.buffer / N, corr = Math.floor(s.tic / paso);
+    const barras = Array.from({ length: N }, (_, i) => ({ h: (activo ? onda(i + corr) : 6) + '%', color: activo && (N - i) * paso <= s.largo + 0.01 ? 'var(--ac)' : 'var(--lin)' }));
+    const q = s.busca.trim().toLowerCase();
+    const ver = s.clips.filter((c) => (s.filtro === 'todos' || (s.filtro === 'fav' ? c.fav : c.j === s.filtro)) && (!q || (c.titulo + ' ' + JUEGOS[c.j][0]).toLowerCase().includes(q)));
+    const carta = (c) => ({ ...c, e: ESC[JUEGOS[c.j][1]], dur: reloj(c.seg), detalle: JUEGOS[c.j][0] + ', ' + c.hora + (c.auto ? ', automático' : ''), abrirTxt: 'Editar ' + c.titulo, favTxt: (c.fav ? 'Quitar de fijados: ' : 'Fijar: ') + c.titulo, favColor: c.fav ? 'var(--ac)' : 'none',
+      abrir: set({ vista: 'editor', abierto: c.id, ini: 0, fin: c.seg, pos: 0, corre: false, texto: '', recorte: 'todo', exportado: false }), fijar: () => this.setState((z) => ({ clips: z.clips.map((x) => x.id === c.id ? { ...x, fav: !x.fav } : x) })) });
+    const grupos = ['Hoy', 'Ayer'].map((dia) => { const l = ver.filter((c) => c.dia === dia); return { dia, clips: l.map(carta), resumen: l.length + (l.length === 1 ? ' clip, ' : ' clips, ') + peso(l.reduce((a, c) => a + c.seg * 20 / 8, 0)) }; }).filter((g) => g.clips.length);
+    const c = s.clips.find((x) => x.id === s.abierto) || s.clips[0], dur = s.fin - s.ini, bruto = dur * 20 / 8, pc = (v) => (v / c.seg * 100) + '%';
+    const RAZ = { todo: '16 / 9', vertical: '9 / 16', cuadro: '1 / 1' }, intacto = s.recorte === 'todo' && !s.texto && !Object.values(s.mezcla).some((x) => x[1]);
+    const poner = (o) => this.setState({ exportado: false, ...o }), quieto = this.mq && this.mq.matches, paneo = quieto ? 0 : Math.sin(s.pos * 0.5) * 7;
+    const saltar = (v) => poner({ pos: Math.max(0, Math.min(c.seg, v)) }), salto = [5, 10, 15, 30].find((n) => c.seg / n <= 7) || 30;
+    const ed = { ...carta(c), pos: s.pos, ini: s.ini, fin: s.fin, posTxt: fino(s.pos), segTxt: fino(c.seg), posX: pc(s.pos), iniX: pc(s.ini), finX: pc(s.fin), anchoX: pc(dur), razon: RAZ[s.recorte], hayTexto: !!s.texto, toma: paneo.toFixed(2) + ' 0 160 90',
+      durTxt: 'Dura ' + num(dur, 1) + ' s', pesoTxt: 'cerca de ' + peso(s.destino === 'discord' ? Math.min(9.8, bruto) : bruto),
+      renombrar: (e) => { const v = e.target.value; this.setState((z) => ({ clips: z.clips.map((x) => x.id === c.id ? { ...x, titulo: v } : x) })); },
+      borrar: () => { this.parar(); this.setState((z) => ({ vista: 'biblioteca', borrado: { clip: c, i: z.clips.indexOf(c) }, clips: z.clips.filter((x) => x.id !== c.id) })); },
+      mover: (e) => saltar(+e.target.value), atras: () => saltar(s.pos - 5), adelante: () => saltar(s.pos + 5),
+      play: () => this.play(), playTxt: s.corre ? 'Pausar' : 'Reproducir', playIcono: s.corre ? 'M5 3H8.5V17H5ZM11.5 3H15V17H11.5Z' : 'M6 3L17 10L6 17Z',
+      ajustar: () => { const t = c.m.map((x) => x[1]), a = Math.max(0, Math.min(...t) - 3); poner({ ini: a, fin: Math.min(c.seg, Math.max(...t) + 3), pos: a }); },
+      cambiarIni: (e) => { const v = Math.min(+e.target.value, s.fin - 1); poner({ ini: v, pos: v }); }, cambiarFin: (e) => { const v = Math.max(+e.target.value, s.ini + 1); poner({ fin: v, pos: Math.min(s.pos, v) }); },
+      reglas: Array.from({ length: Math.floor(c.seg / salto) + 1 }, (_, i) => ({ x: pc(i * salto), label: reloj(i * salto) })),
+      marcas: c.m.map(([k, t]) => ({ x: pc(t), icono: MARCA[k][1], label: MARCA[k][0] + ' en ' + reloj(t), ir: () => saltar(t) })),
+      cuadros: Array.from({ length: 8 }, (_, i) => ({ vista: (Math.sin(i * 1.7) * 9).toFixed(1) + ' ' + (4 + i % 3 * 5) + ' ' + (150 - i % 4 * 14) + ' 80' })),
+      barras: Array.from({ length: N }, (_, i) => { const t = (i + 0.5) * c.seg / N; return { h: onda(i + c.id % 97 * 31) + '%', color: t >= s.ini && t <= s.fin ? 'var(--ac)' : 'var(--lin)' }; }) };
+    const MOD = [['apagado', 'Apagado', 'No graba nada ni ocupa memoria.', 'M13 3A10 10 0 1 1 13 23A10 10 0 1 1 13 3M6 6L20 20'], ['manual', 'Manual', 'Presiona ' + s.teclas.guardar + ' y se guarda lo último que jugaste.', 'M4 8H22V20H4ZM10 14H16M8 4V8M18 4V8'], ['auto', 'Automático y manual', 'Además detecta tus mejores jugadas y las guarda. Tu atajo sigue funcionando.', 'M4 8H22V20H4ZM13 10.5L14 13L16.5 14L14 15L13 17.5L12 15L9.5 14L12 13Z']];
+    const DIS = [['jugada', 'Haces una baja o ganas la ronda', 'En los juegos que avisan de sus eventos.'], ['voz', 'Alguien grita o se ríe en el chat', 'Funciona con cualquier juego.'], ['sonido', 'El sonido del juego sube de golpe', 'Puede guardar clips de más.']];
+    const OP = [['res', 'Resolución', 'Tu pantalla está en 1080p.', ['720p', '1080p']], ['fps', 'Fotogramas por segundo', '60 se ve fluido y pesa menos que 120.', ['30', '60', '120']], ['codec', 'Formato', 'H.264 abre en todas partes. AV1 pesa menos.', ['H.264', 'HEVC', 'AV1']], ['cal', 'Calidad', 'Alta alcanza para casi todos los juegos.', ['Ligera', 'Alta', 'Máxima']]];
+    const SEC = [['captura', 'Captura'], ['audio', 'Audio'], ['atajos', 'Atajos'], ['disco', 'Almacenamiento'], ['apariencia', 'Apariencia']];
+    const KEY = [['guardar', 'Guardar clip', 'Guarda lo último de la cinta.'], ['sesion', 'Grabar partida completa', 'Empieza y termina con la misma tecla.'], ['marcar', 'Marcar momento', 'Deja una señal para encontrarlo después.'], ['panel', 'Abrir panel en el juego', 'Cambia ajustes sin salir de la partida.']];
+    const REG = [['limpiar', 'Borrar los clips más viejos al llegar al límite', 'Los fijados nunca se borran.'], ['soloJuego', 'Grabar solo cuando haya un juego abierto', 'El escritorio nunca queda en la cinta.']];
+    const quitar = (k) => Object.keys(s.teclas).find((o) => o !== k && s.teclas[o] === s.teclas[k]);
+    return {
+      tema: s.tema, acento: s.acento, buffer: s.buffer, bufferTxt: tiempo(s.buffer), largo: s.largo, largoTxt: tiempo(s.largo), barras, marcaPos: 'calc(' + (s.largo / s.buffer * 100) + '% - 2px)',
+      cambiarLargo: (e) => this.setState({ largo: +e.target.value }), cambiarBuffer: (e) => { const b = +e.target.value; this.setState({ buffer: b, largo: Math.min(s.largo, b) }); },
+      guardar: () => this.guardar(), guardarTxt: !activo ? 'Encender' : s.guardado ? 'Clip guardado' : 'Guardar ' + tiempo(s.largo), teclaGuardar: s.teclas.guardar,
+      atajosLargo: [15, 30, 60, 120].filter((n) => n <= s.buffer).map((n) => ({ label: tiempo(n), usar: set({ largo: n }), ...marca(s.largo === n) })),
+      nav: [['biblioteca', 'Biblioteca'], ['editor', 'Editor'], ['ajustes', 'Ajustes']].map(([id, label]) => ({ label, ir: set({ vista: id }), ...marca(s.vista === id) })),
+      enBiblioteca: s.vista === 'biblioteca', enEditor: s.vista === 'editor', enAjustes: s.vista === 'ajustes',
+      filtros: [['todos', 'Todos'], ['fav', 'Fijados'], ...Object.keys(JUEGOS).map((k) => [k, JUEGOS[k][0]])].map(([id, label]) => ({ label, usar: set({ filtro: id }), ...marca(s.filtro === id) })),
+      busca: s.busca, cambiarBusca: (e) => this.setState({ busca: e.target.value }), grupos, vacio: !grupos.length, ed,
+      destinos: [['original', 'Calidad original', intacto ? 'Corta sin recodificar. Sale al instante.' : 'Se vuelve a codificar en la tarjeta gráfica.'], ['discord', 'Liviano para Discord', 'Se ajusta para pesar menos de 10 MB.']].map(([id, label, nota]) => ({ label, nota, usar: set({ destino: id, exportado: false }), ...marca(s.destino === id) })),
+      exportar: set({ exportado: true }), exportarTxt: s.exportado ? 'Listo, pégalo donde quieras' : 'Exportar y copiar',
+      volver: () => { this.parar(); this.setState({ vista: 'biblioteca' }); }, texto: s.texto, cambiarTexto: (e) => poner({ texto: e.target.value }),
+      recortes: [['todo', 'Completo'], ['vertical', 'Vertical'], ['cuadro', 'Cuadrado']].map(([id, label]) => ({ label, razon: RAZ[id], usar: () => poner({ recorte: id }), ...marca(s.recorte === id) })),
+      mezcla: [['juego', 'Juego'], ['mic', 'Micrófono'], ['voz', 'Chat de voz']].map(([id, label]) => { const [vol, mudo] = s.mezcla[id], van = (x) => poner({ mezcla: { ...s.mezcla, [id]: x } }); return { label, mudo, vol: mudo ? 0 : vol, volTxt: 'Volumen: ' + label, mudoTxt: (mudo ? 'Activar: ' : 'Silenciar: ') + label, icono: mudo ? 'M14 8.5L19 13.5M19 8.5L14 13.5' : 'M14 8.5C15.3 10 15.3 12 14 13.5M16.6 6.2C19.4 9 19.4 13 16.6 15.8', cambiar: (e) => van([+e.target.value, false]), callar: () => van([vol, !mudo]) }; }),
+      modos: MOD.map(([id, label, nota, icono]) => { const on = s.modo === id; return { label, nota, icono, on, borde: on ? 'var(--ac)' : 'var(--lin)', punto: on ? '6px solid var(--ac)' : '2px solid var(--sua)', usar: set({ modo: id }) }; }), esAuto: s.modo === 'auto',
+      disparos: DIS.map(([id, label, nota]) => ({ label, nota, on: s.disparos[id], alternar: () => this.setState({ disparos: { ...s.disparos, [id]: !s.disparos[id] } }) })),
+      cintaTxt: activo ? 'Arrastra la marca para elegir desde dónde guardar' : 'La grabación está apagada', hayBorrado: !!s.borrado, borradoTxt: s.borrado ? 'Eliminaste “' + s.borrado.clip.titulo + '”.' : '',
+      deshacer: () => this.setState((z) => { const l = [...z.clips]; l.splice(z.borrado.i, 0, z.borrado.clip); return { clips: l, borrado: null }; }),
+      secciones: SEC.map(([id, label]) => ({ label, ir: set({ seccion: id }), ...marca(s.seccion === id) })), seccionTxt: SEC.find((x) => x[0] === s.seccion)[1],
+      aj: { captura: s.seccion === 'captura', audio: s.seccion === 'audio', atajos: s.seccion === 'atajos', disco: s.seccion === 'disco', apariencia: s.seccion === 'apariencia' },
+      opciones: OP.map(([id, label, nota, vals]) => ({ label, nota, vals: vals.map((v) => { const on = s.cfg[id] === v; return { label: v, on, fondo: on ? 'var(--ac)' : 'transparent', tinta: on ? 'var(--tin)' : 'var(--txt)', usar: () => this.setState({ cfg: { ...s.cfg, [id]: v } }) }; }) })),
+      pistas: s.pistas.map((p) => ({ ...p, volTxt: 'Volumen: ' + p.label, alternar: () => this.setState({ pistas: s.pistas.map((x) => x.id === p.id ? { ...x, on: !x.on } : x) }), cambiar: (e) => { const v = +e.target.value; this.setState({ pistas: s.pistas.map((x) => x.id === p.id ? { ...x, vol: v } : x) }); } })),
+      atajos: KEY.map(([id, label, nota]) => { const choca = quitar(id), oye = s.oyendo === id; return { label, nota: choca ? 'La misma tecla ya hace otra cosa: ' + KEY.find((x) => x[0] === choca)[1].toLowerCase() + '.' : nota, partes: oye ? ['Presiona la tecla'] : s.teclas[id].split('+'), tapa: oye ? 'transparent' : 'var(--alto)', aria: label + ': ' + s.teclas[id] + '. Cambiar', cambiado: !oye && s.teclas[id] !== BASE[id], volver: () => this.setState({ teclas: { ...s.teclas, [id]: BASE[id] } }), borde: oye || choca ? 'var(--ac)' : 'var(--lin)', oir: set({ oyendo: id }), soltar: () => this.setState({ oyendo: null }),
+        tecla: (e) => { if (s.oyendo !== id || ['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) return; e.preventDefault(); if (e.key === 'Escape') return this.setState({ oyendo: null }); const t = (e.ctrlKey ? 'Ctrl+' : '') + (e.altKey ? 'Alt+' : '') + (e.shiftKey ? 'Shift+' : '') + (e.key === ' ' ? 'Espacio' : e.key.length === 1 ? e.key.toUpperCase() : e.key); this.setState({ oyendo: null, teclas: { ...s.teclas, [id]: t } }); } }; }),
+      limite: s.limite, cambiarLimite: (e) => this.setState({ limite: +e.target.value }), caben: num(Math.floor(s.limite * 1000 / (mbps * s.largo / 8))),
+      reglas: REG.map(([id, label, nota]) => ({ label, nota, on: s.reglas[id], alternar: () => this.setState({ reglas: { ...s.reglas, [id]: !s.reglas[id] } }) })),
+      temas: [['grafito', 'Grafito'], ['negro', 'Negro'], ['claro', 'Claro']].map(([id, label]) => ({ id, label, usar: set({ tema: id }), ...marca(s.tema === id) })),
+      acentos: [['brasa', 'Brasa'], ['ambar', 'Ámbar'], ['hielo', 'Hielo'], ['menta', 'Menta']].map(([id, label]) => ({ id, label, usar: set({ acento: id }), ...marca(s.acento === id) })),
+      ramTxt: activo ? peso(mbps * s.buffer / 8) : '0 MB', clipTxt: peso(mbps * s.largo / 8), mbpsTxt: num(mbps, 1)
+    };
+  }
+}
+</script>
+</body>
+</html>

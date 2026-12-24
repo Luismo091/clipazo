@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Clipazo dentro del juego</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&display=swap">
+<style>
+body{margin:0}
+a{color:#eef3f2}a:hover{color:#a9b8bb}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+input[type=checkbox]{accent-color:#ff7a45}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid #eef3f2;outline-offset:2px}
+</style>
+</helmet>
+<div style="width: 1280px; height: 800px; box-sizing: border-box; background: #12191c; color: #eef3f2; font-family: Archivo, system-ui, sans-serif; font-size: 15px; line-height: 1.4; font-variant-numeric: tabular-nums; display: flex; flex-direction: column">
+  <div style="position: relative; height: 720px; overflow: hidden">
+    <svg viewBox="0 0 160 90" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Escena de un juego de disparos" style="position: absolute; inset: 0; width: 100%; height: 100%"><rect width="160" height="90" fill="#7fa39b"></rect><path d="M0 90V30H50V12H66V34H102V20H128V40H160V90Z" fill="#46675f"></path><circle cx="84" cy="47" r="13" fill="#ff7466" opacity="0.22"></circle><circle cx="84" cy="47" r="3.5" fill="#ff7466"></circle><path d="M0 90V72H26V54H58V72H106V60H138V72H160V90Z" fill="#1c2f2b"></path></svg>
+
+    <sc-if value="{{hayAviso}}" hint-placeholder-val="{{ true }}">
+      <div role="status" style="position: absolute; top: 24px; right: 24px; width: 320px; box-sizing: border-box; padding: 14px 16px; background: #12191c; border-radius: 12px; display: flex; flex-direction: column; gap: 10px">
+        <div style="display: flex; align-items: center; gap: 12px">
+          <svg width="34" height="25" viewBox="0 0 30 22" aria-hidden="true" style="flex: none"><rect width="30" height="22" rx="4" fill="#ff7a45"></rect><path d="M14 5L7 11L14 17ZM23 5L16 11L23 17Z" fill="#1a0e07"></path></svg>
+          <div><div style="font-size: 17px; font-weight: 700">{{aviso.titulo}}</div><div style="color: #a9b8bb">{{aviso.nota}}</div></div>
+        </div>
+        <div aria-hidden="true" style="height: 26px; display: flex; align-items: center; gap: 2px"><sc-for list="{{barras}}" as="b" hint-placeholder-count="48"><span style="flex: 1 1 0; height: {{b.h}}; background: {{b.color}}; border-radius: 1px"></span></sc-for></div>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{grabando}}" hint-placeholder-val="{{ false }}">
+      <div style="position: absolute; top: 24px; left: 24px; padding: 8px 14px; background: #12191c; border-radius: 8px; display: flex; align-items: center; gap: 10px; font-weight: 700"><span style="width: 12px; height: 12px; border-radius: 50%; background: #ff7a45"></span>Partida {{grabTxt}}</div>
+    </sc-if>
+
+    <sc-if value="{{panel}}" hint-placeholder-val="{{ false }}">
+      <section aria-label="Panel rápido" style="position: absolute; left: 50%; bottom: 40px; transform: translateX(-50%); width: 720px; box-sizing: border-box; padding: 20px; background: #12191c; border-radius: 16px; display: flex; flex-direction: column; gap: 16px">
+        <div style="display: flex; align-items: center; justify-content: space-between; gap: 16px"><h1 style="margin: 0; font-size: 20px; font-weight: 800; font-stretch: 112%">Panel rápido</h1><button onClick="{{cerrar}}" style="min-height: 44px; padding: 0 14px; border: 1.5px solid #3a4b53; border-radius: 8px; background: transparent; font-weight: 600">Volver al juego</button></div>
+        <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px">
+          <sc-for list="{{largos}}" as="l" hint-placeholder-count="4"><button onClick="{{l.usar}}" aria-pressed="{{l.on}}" style="height: 84px; border: 0; border-radius: 10px; background: {{l.fondo}}; color: {{l.tinta}}; display: flex; flex-direction: column; align-items: center; justify-content: center"><span style="font-size: 26px; font-weight: 800; line-height: 1.1">{{l.n}}</span><span>{{l.u}}</span></button></sc-for>
+        </div>
+        <div style="display: flex; align-items: center; justify-content: space-between; gap: 16px">
+          <label style="min-height: 44px; display: flex; align-items: center; gap: 12px; font-weight: 600"><input type="checkbox" checked="{{mic}}" onChange="{{cambiarMic}}" style="width: 22px; height: 22px; margin: 0">Grabar mi micrófono</label>
+          <button onClick="{{partida}}" style="min-height: 48px; padding: 0 18px; border: 0; border-radius: 10px; background: #26333a; font-weight: 700">{{partidaTxt}}</button>
+        </div>
+      </section>
+    </sc-if>
+  </div>
+  <div style="flex: 1; padding: 0 24px; display: flex; align-items: center; gap: 12px">
+    <span style="color: #a9b8bb; margin-right: 6px">Simula los atajos</span>
+    <sc-for list="{{teclas}}" as="t" hint-placeholder-count="4"><button onClick="{{t.usar}}" style="min-height: 48px; padding: 0 14px; border: 1.5px solid #3a4b53; border-radius: 9px; background: #1a2327; display: flex; align-items: center; gap: 10px; font-weight: 600"><kbd style="font: inherit; font-weight: 800">{{t.k}}</kbd>{{t.label}}</button></sc-for>
+    <a href="Main.dc.html" style="margin-left: auto; min-height: 44px; display: inline-flex; align-items: center; font-weight: 600">Abrir la aplicación</a>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":800}}'>
+const onda = (i) => { const r = Math.abs(Math.sin(i * 12.9898) * 43758.5453) % 1; const p = Math.max(0, Math.sin(i * 0.11) * Math.sin(i * 0.037 + 1)); return Math.round(14 + r * 26 + p * 60); };
+const reloj = (s) => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+class Component extends DCLogic {
+  state = { largo: 30, mic: true, panel: false, desde: 0, seg: 0, aviso: { titulo: 'Clip guardado', nota: 'Últimos 30 s, 75 MB' }, n: 20 };
+  componentWillUnmount() { clearTimeout(this.fin); clearInterval(this.cuenta); }
+  avisar(titulo, nota) {
+    this.setState((s) => ({ aviso: { titulo, nota }, n: s.n + 7 }));
+    clearTimeout(this.fin); this.fin = setTimeout(() => this.setState({ aviso: null }), 3500);
+  }
+  partida() {
+    if (this.state.desde) { const t = this.state.seg; clearInterval(this.cuenta); this.setState({ desde: 0, seg: 0 }); this.avisar('Partida guardada', 'Duró ' + reloj(t)); return; }
+    this.setState({ desde: 1, seg: 0, panel: false }); clearInterval(this.cuenta); this.cuenta = setInterval(() => this.setState((s) => ({ seg: s.seg + 1 })), 1000);
+  }
+  renderVals() {
+    const s = this.state, txt = (n) => n < 60 ? n + ' s' : n / 60 + ' min';
+    return {
+      hayAviso: !!s.aviso, aviso: s.aviso || {}, panel: s.panel, mic: s.mic, grabando: !!s.desde, grabTxt: reloj(s.seg),
+      barras: Array.from({ length: 48 }, (_, i) => ({ h: onda(i + s.n) + '%', color: i >= 48 - Math.max(6, s.largo * 0.4) ? '#ff7a45' : '#3a4b53' })),
+      largos: [15, 30, 60, 120].map((n) => { const on = s.largo === n; return { on, n: n < 60 ? n : n / 60, u: n < 60 ? 'segundos' : n === 60 ? 'minuto' : 'minutos', fondo: on ? '#ff7a45' : '#26333a', tinta: on ? '#1a0e07' : '#eef3f2', usar: () => this.setState({ largo: n }) }; }),
+      cambiarMic: () => this.setState({ mic: !s.mic }), cerrar: () => this.setState({ panel: false }),
+      partida: () => this.partida(), partidaTxt: s.desde ? 'Terminar la partida' : 'Grabar partida completa',
+      teclas: [['F8', 'Guardar clip', () => this.avisar('Clip guardado', 'Últimos ' + txt(s.largo) + ', ' + Math.round(s.largo * 2.5) + ' MB')], ['F7', 'Marcar momento', () => this.avisar('Momento marcado', 'Lo verás señalado en la partida')], ['F9', s.desde ? 'Terminar partida' : 'Grabar partida', () => this.partida()], ['Alt+F8', 'Panel rápido', () => this.setState({ panel: !s.panel })]].map(([k, label, usar]) => ({ k, label, usar }))
+    };
+  }
+}
+</script>
+</body>
+</html>

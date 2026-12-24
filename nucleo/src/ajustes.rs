@@ -1,0 +1,123 @@
+//! Ajustes en un archivo de texto que se puede editar a mano.
+
+use crate::edicion::Formato;
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Ajustes {
+    pub captura: Captura,
+    pub atajos: Atajos,
+    pub automatico: Automatico,
+    pub edicion: Edicion,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Captura {
+    /// Segundos que la cinta recuerda.
+    pub memoria: u32,
+    /// Segundos que guarda el atajo.
+    pub clip: u32,
+    pub alto: u32,
+    pub fps: u32,
+    pub mbps: u32,
+    pub microfono: bool,
+    /// Vacío usa Videos\Clipazo.
+    pub carpeta: String,
+    /// Ejecutables que también cuentan como juego.
+    pub juegos: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Atajos {
+    pub guardar: String,
+    pub marcar: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Automatico {
+    pub activo: bool,
+    /// Reacciones en el micrófono.
+    pub voz: bool,
+    /// Subidas de golpe en el sonido del juego.
+    pub juego: bool,
+    pub sensibilidad: f32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Edicion {
+    /// Edita los clips automáticos por su cuenta al cerrar el juego.
+    pub activa: bool,
+    pub formato: Formato,
+    pub camara_lenta: bool,
+    pub acercar: bool,
+    pub bajar_juego: bool,
+    pub intensidad: f32,
+}
+
+impl Default for Captura {
+    fn default() -> Self {
+        Self { memoria: 120, clip: 30, alto: 1080, fps: 60, mbps: 20, microfono: true, carpeta: String::new(), juegos: Vec::new() }
+    }
+}
+
+impl Default for Atajos {
+    fn default() -> Self {
+        Self { guardar: "F8".into(), marcar: "F7".into() }
+    }
+}
+
+impl Default for Automatico {
+    fn default() -> Self {
+        Self { activo: true, voz: true, juego: false, sensibilidad: 0.5 }
+    }
+}
+
+impl Default for Edicion {
+    fn default() -> Self {
+        Self { activa: true, formato: Formato::Completo, camara_lenta: true, acercar: true, bajar_juego: true, intensidad: 0.6 }
+    }
+}
+
+impl Ajustes {
+    pub fn leer(texto: &str) -> Result<Self, String> {
+        let mut a: Self = toml::from_str(texto).map_err(|e| e.to_string())?;
+        a.captura.memoria = a.captura.memoria.clamp(15, 600);
+        a.captura.clip = a.captura.clip.clamp(5, a.captura.memoria);
+        a.captura.alto = a.captura.alto.clamp(480, 2160);
+        a.captura.fps = a.captura.fps.clamp(24, 144);
+        a.captura.mbps = a.captura.mbps.clamp(2, 120);
+        Ok(a)
+    }
+
+    pub fn escribir(&self) -> String {
+        toml::to_string_pretty(self).expect("los ajustes siempre se pueden escribir")
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn ida_y_vuelta() {
+        let a = Ajustes::default();
+        assert_eq!(Ajustes::leer(&a.escribir()).unwrap(), a);
+    }
+
+    #[test]
+    fn lo_que_falta_queda_por_defecto_y_lo_exagerado_se_limita() {
+        let a = Ajustes::leer("[captura]\nmemoria = 20\nclip = 90\nfps = 500").unwrap();
+        assert_eq!((a.captura.memoria, a.captura.clip, a.captura.fps), (20, 20, 144));
+        assert_eq!(a.atajos.guardar, "F8");
+    }
+
+    #[test]
+    fn avisa_si_hay_un_nombre_mal_escrito() {
+        assert!(Ajustes::leer("[captura]\nmemorai = 20").is_err());
+    }
+}

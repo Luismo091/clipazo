@@ -1,0 +1,106 @@
+//! Comprueba con ffmpeg que los archivos se pueden abrir y reproducir de verdad.
+//! Se ejecuta con `cargo test -- --ignored` porque necesita ffmpeg instalado.
+
+use clipazo_nucleo::audio::{de_muestras, BLOQUE};
+use clipazo_nucleo::cinta::Paquete;
+use clipazo_nucleo::edicion::{argumentos, planear, Entrada, Formato, Opciones};
+use clipazo_nucleo::mp4::{convertir, escribir, Audio, Video};
+use clipazo_nucleo::SEGUNDO;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+fn correr(programa: &str, args: &[&str]) -> String {
+    let s = Command::new(programa).args(args).output().unwrap_or_else(|e| panic!("{programa}: {e}"));
+    let error = String::from_utf8_lossy(&s.stderr);
+    assert!(s.status.success() && error.trim().is_empty(), "{programa} {args:?}\n{error}");
+    String::from_utf8(s.stdout).unwrap()
+}
+
+/// 12 segundos de video y sonido sintéticos, comprimidos por ffmpeg y guardados por nuestro escritor.
+fn clip(dir: &Path) -> PathBuf {
+    let (h264, adts) = (dir.join("v.h264"), dir.join("a.aac"));
+    let comun = ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i"];
+    let mut v = comun.to_vec();
+    v.extend(["testsrc2=s=1280x720:r=60:d=12", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p"]);
+    v.extend(["-bf", "0", "-g", "60", "-x264-params", "aud=1:repeat-headers=1", h264.to_str().unwrap()]);
+    correr("ffmpeg", &v);
+    let mut a = comun.to_vec();
+    a.extend(["sine=f=440:r=48000:d=12", "-ac", "2", "-c:a", "aac", adts.to_str().unwrap()]);
+    correr("ffmpeg", &a);
+
+    // Con aud=1 cada cuadro empieza con el NAL 9.
+    let flujo = std::fs::read(&h264).unwrap();
+    let marca = [0, 0, 0, 1, 9];
+    let mut cortes: Vec<usize> = flujo.windows(5).enumerate().filter(|(_, x)| **x == marca).map(|(i, _)| i).collect();
+    cortes.push(flujo.len());
+    let (mut sps, mut pps, mut video) = (vec![], vec![], vec![]);
+    for (i, c) in cortes.windows(2).enumerate() {
+        let q = convertir(&flujo[c[0]..c[1]]);
+        sps = q.sps.unwrap_or(sps);
+        pps = q.pps.unwrap_or(pps);
+        video.push(Paquete { datos: q.datos.into(), pts: 5 * SEGUNDO + i as i64 * SEGUNDO / 60, clave: q.clave });
+    }
+    assert_eq!(video.len(), 720);
+
+    let bytes = std::fs::read(&adts).unwrap();
+    let (mut audio, mut p) = (vec![], 0);
+    while p + 7 <= bytes.len() {
+        let largo = (bytes[p + 3] as usize & 3) << 11 | (bytes[p + 4] as usize) << 3 | bytes[p + 5] as usize >> 5;
+        let pts = 5 * SEGUNDO - SEGUNDO / 100 + de_muestras((audio.len() * BLOQUE) as i64);
+        audio.push(Paquete { datos: bytes[p + 7..p + largo].into(), pts, clave: true });
+        p += largo;
+    }
+
+    let salida = dir.join("clip.mp4");
+    let pista = |nombre| Audio { nombre, config: &[0x11, 0x90], bps: 128_000, paquetes: &audio };
+    let v = Video { ancho: 1280, alto: 720, fps: 60, sps: &sps, pps: &pps, paquetes: &video };
+    let mut w = std::fs::File::create(&salida).unwrap();
+    escribir(&mut w, &v, &[pista("Mezcla"), pista("Juego"), pista("Micrófono")]).unwrap();
+    salida
+}
+
+fn carpeta(nombre: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("clipazo-{nombre}-{}", std::process::id()));
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+fn dato(archivo: &Path, pista: &str, campo: &str) -> String {
+    let entradas = format!("stream={campo}");
+    let args = ["-v", "error", "-select_streams", pista, "-show_entries", &entradas, "-of", "csv=p=0", archivo.to_str().unwrap()];
+    correr("ffprobe", &args).trim().to_string()
+}
+
+#[test]
+#[ignore]
+fn el_mp4_se_reproduce_sin_errores() {
+    let d = carpeta("mp4");
+    let c = clip(&d);
+    correr("ffmpeg", &["-v", "error", "-xerror", "-i", c.to_str().unwrap(), "-map", "0", "-f", "null", "-"]);
+    assert_eq!(dato(&c, "v:0", "nb_frames"), "720");
+    assert_eq!(dato(&c, "a", "codec_name").lines().count(), 3);
+    let dura: f64 = dato(&c, "v:0", "duration").parse().unwrap();
+    assert!((dura - 12.0).abs() < 0.05, "dura {dura}");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+#[ignore]
+fn los_edits_salen_con_la_duracion_y_el_tamano_planeados() {
+    let d = carpeta("edit");
+    let c = clip(&d);
+    for (formato, tamano) in [(Formato::Completo, "1280,720"), (Formato::Vertical, "1080,1920"), (Formato::Cuadrado, "1080,1080")] {
+        let o = Opciones { formato, camara_lenta: true, acercar: true, bajar_juego: true, intensidad: 0.6 };
+        let plan = planear(12.0, &[(3.0, 0.6), (8.0, 1.0)], &o);
+        let salida = d.join("edit.mp4");
+        let e = Entrada { archivo: c.to_str().unwrap(), ancho: 1280, alto: 720, fps: 60, pistas: 3 };
+        let args = argumentos(&plan, &e, &o, salida.to_str().unwrap(), &["-c:v", "libx264", "-preset", "ultrafast"]);
+        correr("ffmpeg", &args.iter().map(String::as_str).collect::<Vec<_>>());
+        assert_eq!(dato(&salida, "v:0", "width,height"), tamano);
+        for pista in ["v:0", "a:0"] {
+            let dura: f64 = dato(&salida, pista, "duration").parse().unwrap();
+            assert!((dura - plan.duracion()).abs() < 0.15, "{formato:?} {pista}: {dura} y no {}", plan.duracion());
+        }
+    }
+    std::fs::remove_dir_all(d).unwrap();
+}

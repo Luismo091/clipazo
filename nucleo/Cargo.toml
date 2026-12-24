@@ -1,0 +1,13 @@
+[package]
+name = "clipazo-nucleo"
+description = "Cinta en memoria, MP4, detector de reacciones y plan de edición"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+toml = "1"
+
+[dev-dependencies]
+serde_json = "1"

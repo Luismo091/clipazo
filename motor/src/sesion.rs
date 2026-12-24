@@ -1,0 +1,160 @@
+//! Una partida: las cintas de video y sonido, y cómo se guarda un clip.
+
+use crate::captura::{self, Destino};
+use crate::codificador::Aac;
+use crate::{sonido, ventanas};
+use anyhow::{bail, Context, Result};
+use clipazo_nucleo::ajustes::Ajustes;
+use clipazo_nucleo::cinta::Cinta;
+use clipazo_nucleo::detector::Momento;
+use clipazo_nucleo::mp4::{escribir, Audio, Video};
+use clipazo_nucleo::{a_segundos, SEGUNDO};
+use std::io::BufWriter;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Sender;
+use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
+use std::time::Instant;
+
+pub struct Cintas {
+    pub video: Cinta,
+    /// Mezcla, equipo y micrófono.
+    pub audio: [Cinta; 3],
+    pub config_aac: Vec<u8>,
+    pub sps: Vec<u8>,
+    pub pps: Vec<u8>,
+    pub ancho: u32,
+    pub alto: u32,
+    pub fps: u32,
+    pub cuadros: u64,
+    pub perdidos: u64,
+    pub codificador: String,
+    pub fallo: Option<String>,
+}
+
+pub struct Guardado {
+    pub ruta: PathBuf,
+    pub segundos: f64,
+    pub bytes: u64,
+    pub tardo_ms: u128,
+}
+
+pub struct Sesion {
+    pub cintas: Arc<Mutex<Cintas>>,
+    parar: Arc<AtomicBool>,
+    hilos: Vec<JoinHandle<()>>,
+}
+
+impl Sesion {
+    pub fn iniciar(destino: Destino, a: &Ajustes, momentos: Sender<Momento>) -> Result<Self> {
+        // Un poco más de lo pedido, porque los clips empiezan en un cuadro clave.
+        let largo = (a.captura.memoria as i64 + 1) * SEGUNDO;
+        let cintas = Arc::new(Mutex::new(Cintas {
+            video: Cinta::nueva(largo),
+            audio: std::array::from_fn(|_| Cinta::nueva(largo + SEGUNDO)),
+            config_aac: vec![],
+            sps: vec![],
+            pps: vec![],
+            ancho: 0,
+            alto: 0,
+            fps: a.captura.fps,
+            cuadros: 0,
+            perdidos: 0,
+            codificador: String::new(),
+            fallo: None,
+        }));
+        let parar = Arc::new(AtomicBool::new(false));
+        let mut hilos =
+            sonido::iniciar(parar.clone(), cintas.clone(), a.captura.microfono, a.automatico.clone(), momentos)?;
+        let (alto, c) = (parar.clone(), cintas.clone());
+        let ajustes = a.captura.clone();
+        hilos.push(std::thread::Builder::new().name("captura".into()).spawn(move || {
+            if let Err(e) = captura::grabar(destino, &ajustes, &alto, c.clone()) {
+                c.lock().unwrap().fallo = Some(format!("{e:#}"));
+            }
+        })?);
+        Ok(Self { cintas, parar, hilos })
+    }
+
+    pub fn fallo(&self) -> Option<String> {
+        self.cintas.lock().unwrap().fallo.clone()
+    }
+}
+
+impl Drop for Sesion {
+    fn drop(&mut self) {
+        self.parar.store(true, Ordering::Relaxed);
+        for h in self.hilos.drain(..) {
+            let _ = h.join();
+        }
+    }
+}
+
+/// Guarda un tramo de la cinta. La grabación sigue mientras se escribe el archivo.
+pub fn guardar(
+    cintas: &Mutex<Cintas>,
+    carpeta: &Path,
+    juego: &str,
+    (desde, hasta): (i64, i64),
+    momentos: &[Momento],
+    automatico: bool,
+) -> Result<Guardado> {
+    let reloj = Instant::now();
+    let (video, audio, config, sps, pps, ancho, alto, fps) = {
+        let c = cintas.lock().unwrap();
+        // Solo copia referencias, así que el candado dura muy poco.
+        let video = c.video.tramo(desde, hasta);
+        let audio = c.audio.each_ref().map(|x| x.tramo(desde - 2 * SEGUNDO, hasta));
+        (video, audio, c.config_aac.clone(), c.sps.clone(), c.pps.clone(), c.ancho, c.alto, c.fps)
+    };
+    let (Some(primero), Some(ultimo)) = (video.first(), video.last()) else {
+        bail!("la cinta todavía está vacía");
+    };
+    let base = primero.pts;
+    let segundos = a_segundos(ultimo.pts - base) + 1.0 / fps as f64;
+
+    let carpeta = carpeta.join(juego);
+    std::fs::create_dir_all(&carpeta).with_context(|| format!("no pude crear {}", carpeta.display()))?;
+    let ruta = libre(&carpeta, &format!("{}{}", ventanas::fecha(), if automatico { " auto" } else { "" }));
+    let pistas: Vec<Audio> = ["Mezcla", "Equipo", "Micrófono"]
+        .into_iter()
+        .zip(&audio)
+        .map(|(nombre, p)| Audio { nombre, config: &config, bps: Aac::BPS, paquetes: p })
+        .collect();
+    let v = Video { ancho: ancho as u16, alto: alto as u16, fps, sps: &sps, pps: &pps, paquetes: &video };
+    let mut w = BufWriter::with_capacity(1 << 20, std::fs::File::create_new(&ruta)?);
+    let bytes = match escribir(&mut w, &v, &pistas) {
+        Ok(b) => b,
+        Err(e) => {
+            drop(w);
+            let _ = std::fs::remove_file(&ruta);
+            return Err(e.into());
+        }
+    };
+
+    let ficha = serde_json::json!({
+        "juego": juego,
+        "automatico": automatico,
+        "segundos": segundos,
+        "ancho": ancho,
+        "alto": alto,
+        "fps": fps,
+        "momentos": momentos.iter().map(|m| serde_json::json!({
+            "t": a_segundos(m.pts - base), "tipo": m.tipo, "fuerza": m.fuerza
+        })).collect::<Vec<_>>(),
+    });
+    std::fs::write(ruta.with_extension("json"), serde_json::to_vec_pretty(&ficha)?)?;
+    Ok(Guardado { ruta, segundos, bytes, tardo_ms: reloj.elapsed().as_millis() })
+}
+
+/// Nunca pisa un clip que ya existe.
+fn libre(carpeta: &Path, nombre: &str) -> PathBuf {
+    let mut ruta = carpeta.join(format!("{nombre}.mp4"));
+    let mut n = 2;
+    while ruta.exists() {
+        ruta = carpeta.join(format!("{nombre} ({n}).mp4"));
+        n += 1;
+    }
+    ruta
+}
