@@ -2,9 +2,11 @@
 
 pub mod ajustes;
 pub mod audio;
+pub mod biblioteca;
 pub mod cinta;
 pub mod detector;
 pub mod edicion;
+pub mod exportar;
 pub mod juegos;
 pub mod mp4;
 pub mod teclas;

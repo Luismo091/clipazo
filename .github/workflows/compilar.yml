@@ -21,17 +21,28 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: Swatinem/rust-cache@v2
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-dejavu-core
       - run: cargo test -p clipazo-nucleo -- --include-ignored
 
   windows:
     name: Programa para Windows
+    # Windows gasta el doble de minutos: solo cuando se pide desde la pestaña Actions.
+    if: github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - uses: Swatinem/rust-cache@v2
-      - run: cargo build --release -p clipazo
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 11
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile
+        working-directory: interfaz
+      - run: pnpm tauri build --no-bundle
+        working-directory: interfaz
       - uses: actions/upload-artifact@v7
         with:
           name: clipazo-windows

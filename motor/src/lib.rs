@@ -1,0 +1,69 @@
+//! Motor de Clipazo para Windows.
+
+mod captura;
+mod codificador;
+pub mod editor;
+pub mod portapapeles;
+pub mod servicio;
+mod sesion;
+mod sonido;
+pub mod ventanas;
+
+pub use captura::Destino;
+pub use sesion::{guardar, Guardado, Sesion};
+
+use anyhow::{anyhow, Context, Result};
+use clipazo_nucleo::ajustes::Ajustes;
+use std::path::PathBuf;
+use windows::Win32::Media::MediaFoundation::{MFStartup, MFSTARTUP_FULL, MF_VERSION};
+
+/// Prepara el hilo actual para grabar.
+pub fn preparar() -> Result<()> {
+    ventanas::iniciar_com();
+    unsafe { MFStartup(MF_VERSION, MFSTARTUP_FULL) }.context("Media Foundation no está disponible en este Windows")
+}
+
+fn ruta_ajustes() -> Result<PathBuf> {
+    let base = std::env::var_os("APPDATA").context("Windows no informó la carpeta de datos")?;
+    Ok(PathBuf::from(base).join("Clipazo").join("clipazo.toml"))
+}
+
+/// Se crean la primera vez.
+pub fn leer_ajustes() -> Result<Ajustes> {
+    let ruta = ruta_ajustes()?;
+    match std::fs::read_to_string(&ruta) {
+        Ok(t) => Ajustes::leer(&t).map_err(|e| anyhow!("Hay un error en {}:\n{e}", ruta.display())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            let a = Ajustes::default();
+            escribir_ajustes(&a)?;
+            Ok(a)
+        }
+        Err(e) => Err(e).with_context(|| format!("no pude leer {}", ruta.display())),
+    }
+}
+
+/// Aparta unos ajustes que no se pudieron leer, para no perderlos.
+pub fn preservar_ajustes() -> Option<PathBuf> {
+    let ruta = ruta_ajustes().ok()?;
+    let copia = ruta.with_extension("con-error.toml");
+    std::fs::copy(&ruta, &copia).ok()?;
+    Some(copia)
+}
+
+pub fn escribir_ajustes(a: &Ajustes) -> Result<()> {
+    let ruta = ruta_ajustes()?;
+    std::fs::create_dir_all(ruta.parent().context("ruta no válida")?)?;
+    // Primero a un archivo aparte: un corte de luz no deja los ajustes a medias.
+    let nueva = ruta.with_extension("nuevo");
+    std::fs::write(&nueva, a.escribir())?;
+    std::fs::rename(&nueva, &ruta)?;
+    Ok(())
+}
+
+pub fn carpeta(a: &Ajustes) -> PathBuf {
+    if a.captura.carpeta.is_empty() {
+        ventanas::carpeta_videos().join("Clipazo")
+    } else {
+        PathBuf::from(&a.captura.carpeta)
+    }
+}

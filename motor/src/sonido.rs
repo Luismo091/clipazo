@@ -146,15 +146,14 @@ fn mezclador(
                 }
             }
 
-            if !auto.activo {
-                continue;
-            }
             oido_voz.extend(m);
             oido_juego.extend(e);
             if oido_voz.len() >= BLOQUE * MEDICION {
+                let (db_voz, db_juego) = (nivel_db(&oido_voz), nivel_db(&oido_juego));
+                cintas.lock().unwrap().anotar_nivel(pts, db_voz.max(db_juego));
                 let hallados = [
-                    auto.voz.then(|| voz.medir(pts, nivel_db(&oido_voz))).flatten(),
-                    auto.juego.then(|| juego.medir(pts, nivel_db(&oido_juego))).flatten(),
+                    (auto.activo && auto.voz).then(|| voz.medir(pts, db_voz)).flatten(),
+                    (auto.activo && auto.juego).then(|| juego.medir(pts, db_juego)).flatten(),
                 ];
                 for h in hallados.into_iter().flatten() {
                     let _ = momentos.send(h);

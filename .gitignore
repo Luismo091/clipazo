@@ -1,3 +1,6 @@
 /target
 *.mp4
 clipazo.toml
+node_modules
+/interfaz/dist
+/interfaz/src-tauri/gen

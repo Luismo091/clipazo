@@ -1,14 +1,21 @@
 [package]
-name = "clipazo"
+name = "clipazo-motor"
 description = "Motor de grabación de Clipazo para Windows"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
+[lib]
+name = "clipazo_motor"
+
+[[bin]]
+name = "clipazo-consola"
+path = "src/main.rs"
+
 [dependencies]
 anyhow = "1"
 clipazo-nucleo = { path = "../nucleo" }
-serde_json = "1"
+serde = { version = "1", features = ["derive"] }
 
 [dependencies.windows]
 version = "0.62.2"
@@ -29,7 +36,9 @@ features = [
     "Win32_Security",
     "Win32_System_Com",
     "Win32_System_Com_StructuredStorage",
+    "Win32_System_DataExchange",
     "Win32_System_Diagnostics_Debug",
+    "Win32_System_Memory",
     "Win32_System_Ole",
     "Win32_System_Performance",
     "Win32_System_SystemInformation",

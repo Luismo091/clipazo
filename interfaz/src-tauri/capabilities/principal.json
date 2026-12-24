@@ -1,0 +1,6 @@
+{
+  "identifier": "principal",
+  "description": "La ventana solo escucha avisos y llama a los comandos de Clipazo",
+  "windows": ["principal"],
+  "permissions": ["core:event:default"]
+}

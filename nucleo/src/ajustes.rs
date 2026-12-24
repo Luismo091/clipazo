@@ -10,11 +10,26 @@ pub struct Ajustes {
     pub atajos: Atajos,
     pub automatico: Automatico,
     pub edicion: Edicion,
+    pub apariencia: Apariencia,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Apariencia {
+    pub tema: String,
+    pub acento: String,
+}
+
+impl Default for Apariencia {
+    fn default() -> Self {
+        Self { tema: "grafito".into(), acento: "brasa".into() }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Captura {
+    pub encendida: bool,
     /// Segundos que la cinta recuerda.
     pub memoria: u32,
     /// Segundos que guarda el atajo.
@@ -61,7 +76,7 @@ pub struct Edicion {
 
 impl Default for Captura {
     fn default() -> Self {
-        Self { memoria: 120, clip: 30, alto: 1080, fps: 60, mbps: 20, microfono: true, carpeta: String::new(), juegos: Vec::new() }
+        Self { encendida: true, memoria: 120, clip: 30, alto: 1080, fps: 60, mbps: 20, microfono: true, carpeta: String::new(), juegos: Vec::new() }
     }
 }
 
@@ -85,13 +100,18 @@ impl Default for Edicion {
 
 impl Ajustes {
     pub fn leer(texto: &str) -> Result<Self, String> {
-        let mut a: Self = toml::from_str(texto).map_err(|e| e.to_string())?;
+        toml::from_str::<Self>(texto).map(Self::limitar).map_err(|e| e.to_string())
+    }
+
+    /// Lleva los valores exagerados a uno que sí funcione.
+    pub fn limitar(mut self) -> Self {
+        let a = &mut self;
         a.captura.memoria = a.captura.memoria.clamp(15, 600);
         a.captura.clip = a.captura.clip.clamp(5, a.captura.memoria);
         a.captura.alto = a.captura.alto.clamp(480, 2160);
         a.captura.fps = a.captura.fps.clamp(24, 144);
         a.captura.mbps = a.captura.mbps.clamp(2, 120);
-        Ok(a)
+        self
     }
 
     pub fn escribir(&self) -> String {

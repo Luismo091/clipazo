@@ -4,6 +4,7 @@
 use clipazo_nucleo::audio::{de_muestras, BLOQUE};
 use clipazo_nucleo::cinta::Paquete;
 use clipazo_nucleo::edicion::{argumentos, planear, Entrada, Formato, Opciones};
+use clipazo_nucleo::exportar::{argumentos as exportar, cortar, Pedido};
 use clipazo_nucleo::mp4::{convertir, escribir, Audio, Video};
 use clipazo_nucleo::SEGUNDO;
 use std::path::{Path, PathBuf};
@@ -100,6 +101,44 @@ fn los_edits_salen_con_la_duracion_y_el_tamano_planeados() {
         for pista in ["v:0", "a:0"] {
             let dura: f64 = dato(&salida, pista, "duration").parse().unwrap();
             assert!((dura - plan.duracion()).abs() < 0.15, "{formato:?} {pista}: {dura} y no {}", plan.duracion());
+        }
+    }
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+#[ignore]
+fn la_exportacion_respeta_forma_texto_y_peso() {
+    let d = carpeta("exportar");
+    let c = clip(&d);
+    let e = Entrada { archivo: c.to_str().unwrap(), ancho: 1280, alto: 720, fps: 60, pistas: 3 };
+    let salida = d.join("salida.mp4");
+    let destino = salida.to_str().unwrap();
+    let fuente =
+        if cfg!(windows) { "C:\\Windows\\Fonts\\arialbd.ttf" } else { "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" };
+    // Caracteres que rompen un filtro si no se tratan bien.
+    let texto = "¡100% real: 'gg', [ñ]; {x}\\n!";
+    std::fs::write(d.join("texto.txt"), texto).unwrap();
+    let base = Pedido { ini: 2.0, fin: 8.0, formato: Formato::Completo, texto: String::new(), equipo: 1.0, microfono: 1.0, max_mb: None };
+
+    correr("ffmpeg", &cortar(&base, e.archivo, destino).iter().map(String::as_str).collect::<Vec<_>>());
+    assert_eq!(dato(&salida, "a", "codec_name").lines().count(), 3);
+
+    for (formato, max_mb, tamano) in [
+        (Formato::Completo, None, "1280,720"),
+        (Formato::Vertical, None, "1080,1920"),
+        (Formato::Cuadrado, Some(1.0), "480,480"),
+    ] {
+        let p = Pedido { formato, texto: texto.into(), microfono: 0.5, max_mb, ..base.clone() };
+        let args = exportar(&p, &e, fuente, destino, &["-c:v", "libx264", "-preset", "veryfast"], p.kbps());
+        let r = Command::new("ffmpeg").args(&args).current_dir(&d).output().unwrap();
+        assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+        assert_eq!(dato(&salida, "v:0", "width,height"), tamano);
+        let dura: f64 = dato(&salida, "v:0", "duration").parse().unwrap();
+        assert!((dura - 6.0).abs() < 0.1, "dura {dura}");
+        if let Some(mb) = max_mb {
+            let pesa = std::fs::metadata(&salida).unwrap().len() as f64 / 1e6;
+            assert!(pesa <= mb * 1.05, "pesa {pesa} MB");
         }
     }
     std::fs::remove_dir_all(d).unwrap();

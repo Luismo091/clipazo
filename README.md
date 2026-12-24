@@ -3,7 +3,7 @@
 Grabador de clips de juegos para Windows, hecho en Rust. Mantiene los últimos
 minutos ya comprimidos en la RAM y, cuando algo bueno pasa, los guarda sin recodificar.
 
-> Versión inicial. El motor funciona por consola; la interfaz está diseñada en `diseno/` y falta conectarla.
+> Versión inicial: la ventana y el motor ya están conectados; falta probarlos a fondo con juegos reales.
 
 ## Qué hace
 
@@ -18,30 +18,37 @@ No se engancha al juego ni lee su memoria: usa la captura de pantalla propia de 
 
 ## Uso
 
+Abre `clipazo.exe`. Al cerrar la ventana sigue grabando desde la bandeja de Windows, sin gastar
+memoria en la interfaz. `F8` guarda los últimos 30 segundos y `F7` marca un momento.
+
+Los clips quedan en `Videos\Clipazo` y los ajustes en `%APPDATA%\Clipazo\clipazo.toml`.
+Los edits y la exportación necesitan [ffmpeg](https://ffmpeg.org); grabar no.
+
+## Compilar
+
+Hace falta Rust, Node, pnpm y las herramientas de C++ de Visual Studio.
+
 ```
-clipazo                 espera un juego y lo graba
-clipazo probar 10       graba la pantalla 10 segundos, sin micrófono
-clipazo editar clip.mp4 crea el edit de un clip guardado
+cd interfaz
+pnpm install
+pnpm tauri build --no-bundle
 ```
 
-`F8` guarda los últimos 30 segundos y `F7` marca un momento. Los clips quedan en `Videos\Clipazo`.
-La primera vez se crea `clipazo.toml` junto al programa, con todos los ajustes.
-Los edits necesitan [ffmpeg](https://ffmpeg.org) instalado; grabar no.
+El programa queda en `target/release/clipazo.exe`. `pnpm dev` abre la interfaz en el navegador
+con un motor simulado. Para desarrollar, `pnpm tauri build --no-bundle -- --profile rapido` recompila antes. `cargo test -p clipazo-nucleo` corre las pruebas.
 
 ## Estructura
 
 | Carpeta | Contenido |
 |---|---|
-| `nucleo/` | Cinta, MP4, detector de reacciones y plan de edición. Sin dependencias de Windows. |
-| `motor/` | Captura, codificación en la tarjeta gráfica, sonido, atajos y edits. |
-| `diseno/` | Prototipo de la interfaz. |
-
-Cada cambio se compila en GitHub Actions; el `.exe` queda en los archivos de cada ejecución.
+| `nucleo/` | Cinta, MP4, detector de reacciones, plan de edición y biblioteca. Sin dependencias de Windows. |
+| `motor/` | Captura, codificación en la tarjeta gráfica, sonido, atajos y edits. Incluye una versión de consola. |
+| `interfaz/` | La ventana (Preact) y la aplicación (Tauri). |
+| `diseno/` | Prototipo inicial. |
 
 ## Lo que sigue
 
 - [ ] Probar y medir con VALORANT y Fortnite abiertos
-- [ ] Interfaz con Tauri a partir del prototipo
 - [ ] Aviso y panel rápido dentro del juego
 - [ ] Separar el chat de voz del sonido del juego
 - [ ] Detectar bajas en la imagen, además de la voz

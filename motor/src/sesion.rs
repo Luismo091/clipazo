@@ -5,10 +5,12 @@ use crate::codificador::Aac;
 use crate::{sonido, ventanas};
 use anyhow::{bail, Context, Result};
 use clipazo_nucleo::ajustes::Ajustes;
+use clipazo_nucleo::biblioteca::{escribir_ficha, Ficha, Marca};
 use clipazo_nucleo::cinta::Cinta;
 use clipazo_nucleo::detector::Momento;
 use clipazo_nucleo::mp4::{escribir, Audio, Video};
 use clipazo_nucleo::{a_segundos, SEGUNDO};
+use std::collections::VecDeque;
 use std::io::BufWriter;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -31,6 +33,18 @@ pub struct Cintas {
     pub perdidos: u64,
     pub codificador: String,
     pub fallo: Option<String>,
+    /// Volumen reciente, para dibujar la cinta.
+    pub niveles: VecDeque<(i64, f32)>,
+}
+
+impl Cintas {
+    pub fn anotar_nivel(&mut self, pts: i64, db: f32) {
+        self.niveles.push_back((pts, db));
+        // Unos diez minutos, lo máximo que dura la cinta.
+        if self.niveles.len() > 7200 {
+            self.niveles.pop_front();
+        }
+    }
 }
 
 pub struct Guardado {
@@ -63,6 +77,7 @@ impl Sesion {
             perdidos: 0,
             codificador: String::new(),
             fallo: None,
+            niveles: VecDeque::new(),
         }));
         let parar = Arc::new(AtomicBool::new(false));
         let mut hilos =
@@ -133,18 +148,20 @@ pub fn guardar(
         }
     };
 
-    let ficha = serde_json::json!({
-        "juego": juego,
-        "automatico": automatico,
-        "segundos": segundos,
-        "ancho": ancho,
-        "alto": alto,
-        "fps": fps,
-        "momentos": momentos.iter().map(|m| serde_json::json!({
-            "t": a_segundos(m.pts - base), "tipo": m.tipo, "fuerza": m.fuerza
-        })).collect::<Vec<_>>(),
-    });
-    std::fs::write(ruta.with_extension("json"), serde_json::to_vec_pretty(&ficha)?)?;
+    let marcas = momentos.iter().map(|m| Marca { t: a_segundos(m.pts - base), tipo: m.tipo, fuerza: m.fuerza as f64 }).collect();
+    let ficha = Ficha {
+        juego: juego.into(),
+        titulo: String::new(),
+        automatico,
+        fijado: false,
+        segundos,
+        ancho,
+        alto,
+        fps,
+        pistas: 3,
+        momentos: marcas,
+    };
+    escribir_ficha(&ruta, &ficha)?;
     Ok(Guardado { ruta, segundos, bytes, tardo_ms: reloj.elapsed().as_millis() })
 }
 

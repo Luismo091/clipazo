@@ -1,0 +1,103 @@
+// Motor simulado para ver la interfaz en un navegador. No entra en la aplicación final.
+import type { Ajustes, Api, Clip, Evento } from './tipos';
+
+const hora = 3_600_000;
+const clip = (n: number, juego: string, titulo: string, hace: number, segundos: number, mas: Partial<Clip> = {}): Clip => ({
+  ruta: `C:\\Videos\\Clipazo\\${juego}\\${n}.mp4`,
+  fecha: Date.now() - hace * hora,
+  bytes: segundos * 2.5e6,
+  juego,
+  titulo,
+  automatico: false,
+  fijado: false,
+  segundos,
+  ancho: 1920,
+  alto: 1080,
+  fps: 60,
+  pistas: 3,
+  momentos: [],
+  ...mas,
+});
+
+let clips: Clip[] = [
+  clip(1, 'VALORANT', 'Clutch con un segundo', 0.1, 30, {
+    fijado: true,
+    automatico: true,
+    momentos: [
+      { t: 9, tipo: 'voz', fuerza: 0.7 },
+      { t: 14, tipo: 'juego', fuerza: 0.4 },
+      { t: 21, tipo: 'voz', fuerza: 0.95 },
+    ],
+  }),
+  clip(2, 'Fortnite', '', 0.5, 20, { momentos: [{ t: 11, tipo: 'marca', fuerza: 1 }] }),
+  clip(3, 'Fortnite', 'Edit', 26, 14, { pistas: 1, ancho: 1080, alto: 1920 }),
+  clip(4, 'VALORANT', 'Cuatro bajas en B con un título bastante largo para probar', 27, 30, { automatico: true }),
+];
+const tirados = new Map<string, Clip>();
+let ajustes: Ajustes = {
+  captura: { encendida: true, memoria: 120, clip: 30, alto: 1080, fps: 60, mbps: 20, microfono: true, carpeta: '', juegos: [] },
+  atajos: { guardar: 'F8', marcar: 'F7' },
+  automatico: { activo: true, voz: true, juego: false, sensibilidad: 0.5 },
+  edicion: { activa: true, formato: 'completo', camara_lenta: true, acercar: true, bajar_juego: true, intensidad: 0.6 },
+  apariencia: { tema: 'grafito', acento: 'brasa' },
+};
+const oyentes = new Set<(e: Evento) => void>();
+const avisar = (e: Evento) => oyentes.forEach((f) => f(e));
+const espera = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const buscar = (ruta: string) => clips.find((c) => c.ruta === ruta)!;
+const jugando = () => ajustes.captura.encendida && !location.search.includes('sinjuego');
+
+export const muestra: Api = {
+  inicio: async () => ({ ajustes: structuredClone(ajustes), carpeta: 'C:\\Videos\\Clipazo', aviso: null }),
+  estado: async () => {
+    const paso = Math.floor((Date.now() / 1000 / ajustes.captura.memoria) * 80);
+    const barra = (_: unknown, i: number) => {
+      const x = Math.abs(Math.sin((i + paso) * 12.9898) * 43758.5453) % 1;
+      return 0.15 + x * 0.3 + Math.max(0, Math.sin((i + paso) * 0.11)) * 0.5;
+    };
+    return {
+      juego: jugando() ? 'VALORANT' : null,
+      codificador: 'NVIDIA H.264',
+      ram_mb: jugando() ? 306 : 0,
+      cubre: jugando() ? ajustes.captura.memoria : 0,
+      barras: Array.from({ length: 80 }, jugando() ? barra : () => 0),
+      perdidos: 0,
+      aviso: null,
+    };
+  },
+  clips: async () => structuredClone(clips),
+  guardar: async (s) => {
+    await espera(60);
+    if (!jugando()) return avisar({ tipo: 'error', dato: 'Todavía no hay ningún juego grabándose' });
+    const c = clip(Date.now(), 'VALORANT', '', 0, s);
+    clips = [c, ...clips];
+    avisar({ tipo: 'clip', dato: { ruta: c.ruta, segundos: s, bytes: c.bytes, tardo_ms: 41, automatico: false } });
+  },
+  cambiarAjustes: async (a) => void (ajustes = structuredClone(a)),
+  cambiarClip: async (ruta, cambio) => void Object.assign(buscar(ruta), cambio),
+  tirar: async (ruta) => {
+    tirados.set(ruta, buscar(ruta));
+    clips = clips.filter((c) => c.ruta !== ruta);
+  },
+  recuperar: async (ruta) => {
+    clips = [...clips, tirados.get(ruta)!].sort((a, b) => b.fecha - a.fecha);
+  },
+  exportar: async (ruta, p) => {
+    await espera(500);
+    if (p.texto === 'error') throw 'No encontré ffmpeg. Instálalo para crear edits y exportar';
+    return ruta;
+  },
+  crearEdit: async (ruta) => {
+    await espera(500);
+    const c = buscar(ruta);
+    const e = { ...c, ruta: ruta.replace('.mp4', ' edit.mp4'), titulo: 'Edit', fijado: false, segundos: 14, pistas: 1, momentos: [], fecha: Date.now() };
+    clips = [e, ...clips];
+    return e.ruta;
+  },
+  abrirCarpeta: async () => {},
+  video: (ruta) => (buscar(ruta)?.alto === 1920 ? '/muestras/vertical.mp4' : '/muestras/clip.mp4'),
+  escuchar: (fn) => {
+    oyentes.add(fn);
+    return () => void oyentes.delete(fn);
+  },
+};

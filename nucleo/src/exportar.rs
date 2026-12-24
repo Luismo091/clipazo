@@ -1,0 +1,134 @@
+//! Exporta lo que el jugador recortó a mano en el editor.
+
+use crate::edicion::{Entrada, Formato};
+use serde::Deserialize;
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Pedido {
+    pub ini: f64,
+    pub fin: f64,
+    pub formato: Formato,
+    #[serde(default)]
+    pub texto: String,
+    /// Volumen del equipo y del micrófono, de 0 a 1.
+    pub equipo: f64,
+    pub microfono: f64,
+    /// Peso máximo, por ejemplo para Discord.
+    #[serde(default)]
+    pub max_mb: Option<f64>,
+}
+
+impl Pedido {
+    pub fn revisar(mut self, segundos: f64) -> Result<Self, String> {
+        self.ini = self.ini.clamp(0.0, segundos);
+        self.fin = self.fin.clamp(0.0, segundos);
+        self.equipo = self.equipo.clamp(0.0, 1.0);
+        self.microfono = self.microfono.clamp(0.0, 1.0);
+        // `!(a >= b)` también descarta valores que no son números.
+        if !(self.fin - self.ini >= 0.5) {
+            return Err("El recorte debe durar al menos medio segundo".into());
+        }
+        Ok(self)
+    }
+
+    /// Sin cambios de imagen ni sonido se puede cortar sin recodificar.
+    pub fn intacto(&self) -> bool {
+        self.formato == Formato::Completo
+            && self.texto.trim().is_empty()
+            && self.equipo == 1.0
+            && self.microfono == 1.0
+            && self.max_mb.is_none()
+    }
+
+    /// Kilobits por segundo de video para no pasarse del peso pedido.
+    pub fn kbps(&self) -> Option<u32> {
+        let total = self.max_mb? * 0.94 * 8000.0 / (self.fin - self.ini);
+        Some((total - 128.0).max(150.0) as u32)
+    }
+}
+
+pub fn cortar(p: &Pedido, archivo: &str, salida: &str) -> Vec<String> {
+    let (ini, dura) = (format!("{:.3}", p.ini), format!("{:.3}", p.fin - p.ini));
+    ["-hide_banner", "-loglevel", "error", "-y", "-ss", &ini, "-i", archivo, "-t", &dura, "-map", "0", "-c", "copy"]
+        .into_iter()
+        .chain(["-movflags", "+faststart", salida])
+        .map(String::from)
+        .collect()
+}
+
+/// El texto se lee de `texto.txt` en la carpeta de trabajo, para no tener que escaparlo.
+pub fn argumentos(p: &Pedido, e: &Entrada, fuente: &str, salida: &str, codificador: &[&str], kbps: Option<u32>) -> Vec<String> {
+    let (corte, mut ancho, mut alto) = match p.formato {
+        Formato::Completo => ("", e.ancho, e.alto),
+        Formato::Vertical => ("crop=trunc(ih*9/32)*2:ih,", 1080, 1920),
+        Formato::Cuadrado => ("crop='min(iw,ih)':'min(iw,ih)',", 1080, 1080),
+    };
+    // Con poco peso disponible se ve mejor una imagen más chica que una llena de cuadros.
+    let lado = match kbps {
+        Some(k) if k < 1200 => 480,
+        Some(k) if k < 3500 => 720,
+        _ => u32::MAX,
+    };
+    let menor = ancho.min(alto);
+    if menor > lado {
+        ancho = (ancho * lado / menor + 1) & !1;
+        alto = (alto * lado / menor + 1) & !1;
+    }
+    let mut f = format!("[0:v]{corte}scale={ancho}:{alto}:flags=bicubic,setsar=1");
+    if !p.texto.trim().is_empty() {
+        f += &format!(
+            ",drawtext=fontfile='{}':textfile=texto.txt:expansion=none:fontcolor=white:fontsize=h/18:\
+             box=1:boxcolor=black@0.75:boxborderw=14:x=(w-text_w)/2:y=h*0.91-text_h",
+            fuente.replace('\\', "/").replace(':', "\\:")
+        );
+    }
+    f += ",format=yuv420p[v];";
+    if e.pistas >= 3 {
+        f += &format!("[0:a:1]volume={:.2}[e];[0:a:2]volume={:.2}[m];", p.equipo, p.microfono);
+        f += "[e][m]amix=inputs=2:normalize=0,alimiter=limit=0.95[a]";
+    } else {
+        f += &format!("[0:a:0]volume={:.2}[a]", p.equipo);
+    }
+
+    let mut a: Vec<String> = ["-hide_banner", "-loglevel", "error", "-y", "-ss"].map(String::from).to_vec();
+    a.extend([format!("{:.3}", p.ini), "-t".into(), format!("{:.3}", p.fin - p.ini), "-i".into(), e.archivo.into()]);
+    a.extend(["-filter_complex".into(), f]);
+    a.extend(["-map", "[v]", "-map", "[a]"].map(String::from));
+    a.extend(codificador.iter().map(|s| s.to_string()));
+    if let Some(k) = kbps {
+        a.extend(["-b:v".into(), format!("{k}k"), "-maxrate".into(), format!("{k}k"), "-bufsize".into(), format!("{k}k")]);
+    }
+    let sonido = if kbps.is_some() { "112k" } else { "192k" };
+    a.extend(["-c:a", "aac", "-b:a", sonido, "-movflags", "+faststart", salida].map(String::from));
+    a
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    fn pedido() -> Pedido {
+        Pedido { ini: 2.0, fin: 12.0, formato: Formato::Completo, texto: String::new(), equipo: 1.0, microfono: 1.0, max_mb: None }
+    }
+
+    #[test]
+    fn solo_recodifica_si_hace_falta() {
+        assert!(pedido().intacto());
+        assert!(!Pedido { texto: "gg".into(), ..pedido() }.intacto());
+        assert!(!Pedido { microfono: 0.0, ..pedido() }.intacto());
+    }
+
+    #[test]
+    fn reparte_el_peso_disponible() {
+        let k = Pedido { max_mb: Some(10.0), ..pedido() }.kbps().unwrap();
+        assert!((7000..7500).contains(&k), "{k}");
+        assert_eq!(pedido().kbps(), None);
+    }
+
+    #[test]
+    fn rechaza_recortes_imposibles() {
+        assert!(Pedido { ini: 5.0, fin: 5.1, ..pedido() }.revisar(30.0).is_err());
+        assert!(Pedido { ini: f64::NAN, ..pedido() }.revisar(30.0).is_err());
+        assert_eq!(pedido().revisar(8.0).unwrap().fin, 8.0);
+    }
+}
