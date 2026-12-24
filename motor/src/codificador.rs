@@ -1,5 +1,6 @@
-//! Codificadores: H.264 en la tarjeta gráfica y AAC para el sonido.
+//! Codificadores: H.264 en la tarjeta gráfica o en el procesador, y AAC para el sonido.
 
+use crate::nvidia::Nvidia;
 use crate::ventanas::{iniciar_com, Movil};
 use anyhow::{anyhow, Context, Result};
 use clipazo_nucleo::audio::{de_muestras, Muestra, BLOQUE, HZ};
@@ -9,9 +10,11 @@ use clipazo_nucleo::SEGUNDO;
 use std::mem::ManuallyDrop;
 use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
 use std::thread::JoinHandle;
-use windows::core::{Interface, GUID, PWSTR};
+use windows::core::{Interface, GUID};
 use windows::Win32::Foundation::LUID;
-use windows::Win32::Graphics::Direct3D11::ID3D11Device;
+use windows::Win32::Graphics::Direct3D11::*;
+use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_NV12, DXGI_SAMPLE_DESC};
+use windows::Win32::Graphics::Dxgi::DXGI_ERROR_WAS_STILL_DRAWING;
 use windows::Win32::Media::MediaFoundation::*;
 use windows::Win32::System::Com::{CoCreateInstance, CoTaskMemFree, CLSCTX_INPROC_SERVER};
 use windows::Win32::System::Variant::VARIANT;
@@ -24,38 +27,73 @@ pub struct Formato {
     pub mbps: u32,
 }
 
+/// Un cuadro en NV12 que todavía vive en la tarjeta gráfica.
+pub struct Imagen {
+    pub textura: ID3D11Texture2D,
+    pub pts: i64,
+    pub dura: i64,
+}
+
+/// Quién comprime el video.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Quien {
+    /// El codificador de una tarjeta, a través de Windows.
+    Tarjeta(LUID),
+    /// NVIDIA, hablándole directo a su controlador.
+    Nvidia,
+    Procesador,
+}
+
 pub struct Video {
-    tx: Option<SyncSender<Movil<IMFSample>>>,
+    tx: Option<SyncSender<Movil<Imagen>>>,
     hilo: Option<JoinHandle<()>>,
-    pub nombre: String,
 }
 
 impl Video {
     /// `salida` recibe cada cuadro comprimido; `fallo` avisa si el codificador se detiene.
     pub fn abrir(
         dispositivo: &ID3D11Device,
-        luid: LUID,
+        quien: Quien,
         f: Formato,
         salida: impl FnMut(i64, Cuadro) + Send + 'static,
         fallo: impl FnOnce(String) + Send + 'static,
     ) -> Result<Self> {
-        let (mft, nombre) = unsafe { buscar(luid)? };
-        unsafe { configurar(&mft, dispositivo, f)? };
+        type Bomba<S> = Box<dyn FnOnce(Receiver<Movil<Imagen>>, S) -> Result<()> + Send>;
+        let bomba: Bomba<_> = match quien {
+            Quien::Nvidia => {
+                let n = Nvidia::abrir(dispositivo, f)?;
+                Box::new(move |rx, salida| n.bombear(rx, salida))
+            }
+            Quien::Tarjeta(luid) => {
+                let mft = unsafe { buscar(luid)? };
+                unsafe { configurar(&mft, Some(dispositivo), f)? };
+                let mft = Movil::nuevo(mft);
+                Box::new(move |rx, salida| unsafe { bombear(&mft.abrir(), rx, salida) })
+            }
+            Quien::Procesador => {
+                let mft: IMFTransform = unsafe { CoCreateInstance(&CMSH264EncoderMFT, None, CLSCTX_INPROC_SERVER) }
+                    .context("este Windows no trae codificador para el procesador")?;
+                unsafe { configurar(&mft, None, f)? };
+                let c = Movil::nuevo((mft, dispositivo.clone()));
+                Box::new(move |rx, salida| {
+                    let (mft, d) = c.abrir();
+                    unsafe { sin_tarjeta(&mft, &d, f, rx, salida) }
+                })
+            }
+        };
         let (tx, rx) = sync_channel(3);
-        let mft = Movil::nuevo(mft);
         let hilo = std::thread::Builder::new().name("codificador".into()).spawn(move || {
             iniciar_com();
-            let mft = mft.abrir();
-            if let Err(e) = unsafe { bombear(&mft, rx, salida) } {
+            if let Err(e) = bomba(rx, salida) {
                 fallo(format!("{e:#}"));
             }
         })?;
-        Ok(Self { tx: Some(tx), hilo: Some(hilo), nombre })
+        Ok(Self { tx: Some(tx), hilo: Some(hilo) })
     }
 
     /// Devuelve `false` si el codificador va atrasado y hubo que soltar el cuadro.
-    pub fn enviar(&self, m: IMFSample) -> bool {
-        self.tx.as_ref().is_some_and(|tx| tx.try_send(Movil::nuevo(m)).is_ok())
+    pub fn enviar(&self, i: Imagen) -> bool {
+        self.tx.as_ref().is_some_and(|tx| tx.try_send(Movil::nuevo(i)).is_ok())
     }
 }
 
@@ -68,8 +106,8 @@ impl Drop for Video {
     }
 }
 
-/// Busca el codificador de la misma tarjeta que dibuja la pantalla.
-unsafe fn buscar(luid: LUID) -> Result<(IMFTransform, String)> {
+/// Busca el codificador que Windows ofrece para esa tarjeta.
+unsafe fn buscar(luid: LUID) -> Result<IMFTransform> {
     let mut filtro = None;
     MFCreateAttributes(&mut filtro, 1)?;
     let filtro = filtro.context("no se pudo crear el filtro")?;
@@ -88,26 +126,19 @@ unsafe fn buscar(luid: LUID) -> Result<(IMFTransform, String)> {
     }
     let activador = hallados.first().ok_or_else(|| anyhow!("esta tarjeta gráfica no tiene codificador H.264"))?;
 
-    let (mut p, mut largo) = (PWSTR::null(), 0);
-    let nombre = match activador.GetAllocatedString(&MFT_FRIENDLY_NAME_Attribute, &mut p, &mut largo) {
-        Ok(()) => {
-            let s = p.to_string().unwrap_or_default();
-            CoTaskMemFree(Some(p.0 as *const _));
-            s
-        }
-        Err(_) => "codificador de la tarjeta gráfica".into(),
-    };
-    Ok((activador.ActivateObject().context("el codificador no arrancó")?, nombre))
+    activador.ActivateObject().context("el codificador no arrancó")
 }
 
-unsafe fn configurar(mft: &IMFTransform, dispositivo: &ID3D11Device, f: Formato) -> Result<()> {
-    mft.GetAttributes()?.SetUINT32(&MF_TRANSFORM_ASYNC_UNLOCK, 1)?;
-
-    let (mut ficha, mut gestor) = (0, None);
-    MFCreateDXGIDeviceManager(&mut ficha, &mut gestor)?;
-    let gestor = gestor.context("no se pudo crear el gestor de video")?;
-    gestor.ResetDevice(dispositivo, ficha)?;
-    mft.ProcessMessage(MFT_MESSAGE_SET_D3D_MANAGER, gestor.as_raw() as usize).context("el codificador no aceptó la tarjeta gráfica")?;
+/// Sin `dispositivo` comprime el procesador.
+unsafe fn configurar(mft: &IMFTransform, dispositivo: Option<&ID3D11Device>, f: Formato) -> Result<()> {
+    if let Some(d) = dispositivo {
+        mft.GetAttributes()?.SetUINT32(&MF_TRANSFORM_ASYNC_UNLOCK, 1)?;
+        let (mut ficha, mut gestor) = (0, None);
+        MFCreateDXGIDeviceManager(&mut ficha, &mut gestor)?;
+        let gestor = gestor.context("no se pudo crear el gestor de video")?;
+        gestor.ResetDevice(d, ficha)?;
+        mft.ProcessMessage(MFT_MESSAGE_SET_D3D_MANAGER, gestor.as_raw() as usize).context("el codificador no aceptó la tarjeta gráfica")?;
+    }
 
     let bps = f.mbps * 1_000_000;
     if let Ok(api) = mft.cast::<ICodecAPI>() {
@@ -120,6 +151,11 @@ unsafe fn configurar(mft: &IMFTransform, dispositivo: &ID3D11Device, f: Formato)
         poner(&CODECAPI_AVEncCommonMaxBitRate, bps + bps / 2);
         poner(&CODECAPI_AVEncMPVGOPSize, f.fps);
         poner(&CODECAPI_AVEncMPVDefaultBPictureCount, 0);
+        if dispositivo.is_none() {
+            // Lo más ligero que sabe hacer, y con la mitad de los núcleos libres para el juego.
+            poner(&CODECAPI_AVEncCommonQualityVsSpeed, 0);
+            poner(&CODECAPI_AVEncNumWorkerThreads, std::thread::available_parallelism().map_or(2, |n| n.get() as u32 / 2).max(1));
+        }
         let _ = api.SetValue(&CODECAPI_AVLowLatencyMode, &VARIANT::from(true));
     }
 
@@ -147,14 +183,28 @@ unsafe fn configurar(mft: &IMFTransform, dispositivo: &ID3D11Device, f: Formato)
     Ok(())
 }
 
-unsafe fn bombear(mft: &IMFTransform, rx: Receiver<Movil<IMFSample>>, mut salida: impl FnMut(i64, Cuadro)) -> Result<()> {
+unsafe fn muestra(i: &Imagen) -> Result<IMFSample> {
+    let b = MFCreateDXGISurfaceBuffer(&ID3D11Texture2D::IID, &i.textura, 0, false)?;
+    b.SetCurrentLength(b.cast::<IMF2DBuffer>()?.GetContiguousLength()?)?;
+    con_tiempo(&b, i)
+}
+
+unsafe fn con_tiempo(b: &IMFMediaBuffer, i: &Imagen) -> Result<IMFSample> {
+    let m = MFCreateSample()?;
+    m.AddBuffer(b)?;
+    m.SetSampleTime(i.pts)?;
+    m.SetSampleDuration(i.dura)?;
+    Ok(m)
+}
+
+unsafe fn bombear(mft: &IMFTransform, rx: Receiver<Movil<Imagen>>, mut salida: impl FnMut(i64, Cuadro)) -> Result<()> {
     let eventos: IMFMediaEventGenerator = mft.cast()?;
     loop {
         let tipo = eventos.GetEvent(MF_EVENT_FLAG_NONE)?.GetType()? as i32;
         if tipo == METransformNeedInput.0 {
             // Se cierra el canal cuando termina la grabación.
-            let Ok(m) = rx.recv() else { return Ok(()) };
-            mft.ProcessInput(0, &m.abrir(), 0)?;
+            let Ok(i) = rx.recv() else { return Ok(()) };
+            mft.ProcessInput(0, &muestra(&i.abrir())?, 0)?;
         } else if tipo == METransformHaveOutput.0 {
             let mut b = [MFT_OUTPUT_DATA_BUFFER::default_vacio(None)];
             let mut estado = 0;
@@ -176,6 +226,71 @@ unsafe fn bombear(mft: &IMFTransform, rx: Receiver<Movil<IMFSample>>, mut salida
             }
         }
     }
+}
+
+/// Trae cada cuadro a la RAM y lo comprime con el procesador.
+unsafe fn sin_tarjeta(mft: &IMFTransform, d: &ID3D11Device, f: Formato, rx: Receiver<Movil<Imagen>>, mut salida: impl FnMut(i64, Cuadro)) -> Result<()> {
+    let contexto = d.GetImmediateContext()?;
+    let puente = {
+        let desc = D3D11_TEXTURE2D_DESC {
+            Width: f.ancho,
+            Height: f.alto,
+            MipLevels: 1,
+            ArraySize: 1,
+            Format: DXGI_FORMAT_NV12,
+            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+            Usage: D3D11_USAGE_STAGING,
+            CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32,
+            ..Default::default()
+        };
+        let mut t = None;
+        d.CreateTexture2D(&desc, None, Some(&mut t))?;
+        t.context("sin memoria para traer la imagen")?
+    };
+    let (ancho, filas) = (f.ancho as usize, f.alto as usize * 3 / 2);
+    let tamano = mft.GetOutputStreamInfo(0)?.cbSize.max(1 << 20);
+    for i in rx {
+        let i = i.abrir();
+        contexto.CopyResource(&puente, &i.textura);
+        let mut m = D3D11_MAPPED_SUBRESOURCE::default();
+        // Se pregunta sin esperar adentro: así nunca frena al hilo que captura.
+        while let Err(e) = contexto.Map(&puente, 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT.0 as u32, Some(&mut m)) {
+            if e.code() != DXGI_ERROR_WAS_STILL_DRAWING {
+                return Err(e.into());
+            }
+            std::thread::sleep(std::time::Duration::from_micros(500));
+        }
+        let b = MFCreateMemoryBuffer((ancho * filas) as u32)?;
+        let mut p = std::ptr::null_mut();
+        b.Lock(&mut p, None, None)?;
+        for y in 0..filas {
+            std::ptr::copy_nonoverlapping((m.pData as *const u8).add(y * m.RowPitch as usize), p.add(y * ancho), ancho);
+        }
+        b.Unlock()?;
+        contexto.Unmap(&puente, 0);
+        b.SetCurrentLength((ancho * filas) as u32)?;
+        mft.ProcessInput(0, &con_tiempo(&b, &i)?, 0)?;
+
+        loop {
+            let sale = MFCreateSample()?;
+            sale.AddBuffer(&MFCreateMemoryBuffer(tamano)?)?;
+            let mut o = [MFT_OUTPUT_DATA_BUFFER::default_vacio(Some(sale))];
+            let mut estado = 0;
+            let r = mft.ProcessOutput(0, &mut o, &mut estado);
+            let muestra = ManuallyDrop::take(&mut o[0].pSample);
+            drop(ManuallyDrop::take(&mut o[0].pEvents));
+            match r {
+                Ok(()) => {
+                    let m = muestra.ok_or_else(|| anyhow!("el codificador no devolvió nada"))?;
+                    let c = leer(&m, convertir)?;
+                    salida(m.GetSampleTime()?, c);
+                }
+                Err(e) if e.code() == MF_E_TRANSFORM_NEED_MORE_INPUT => break,
+                Err(e) => return Err(e.into()),
+            }
+        }
+    }
+    Ok(())
 }
 
 trait Vacio {

@@ -425,8 +425,9 @@ checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 
 [[package]]
 name = "clipazo"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
+ "base64 0.23.1",
  "clipazo-motor",
  "clipazo-nucleo",
  "serde",
@@ -441,10 +442,11 @@ dependencies = [
 
 [[package]]
 name = "clipazo-motor"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "clipazo-nucleo",
+ "png",
  "serde",
  "serde_json",
  "windows",
@@ -453,7 +455,7 @@ dependencies = [
 
 [[package]]
 name = "clipazo-nucleo"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "serde",
  "serde_json",

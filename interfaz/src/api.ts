@@ -28,6 +28,14 @@ const real: Api = {
   abrirCarpeta: () => invoke('abrir_carpeta'),
   mostrarArchivo: (ruta) => invoke('mostrar_archivo', { ruta }),
   probarAviso: (volumen) => invoke('probar_aviso', { volumen }),
+  probarEnJuego: (juego) => invoke('probar_en_juego', { juego }),
+  logos: async (juegos) => {
+    const l = await invoke<{ juego: string; imagen: string; color: number[] | null }[]>('ver_logos', { juegos });
+    return Object.fromEntries(l.map(({ juego, imagen, color }) => [juego, { imagen, color: color ? `rgb(${color.join(' ')})` : undefined }]));
+  },
+  graficas: () => invoke('graficas'),
+  compararGraficas: () => invoke('comparar_graficas'),
+  lista: () => void invoke('lista'),
   ponerMiniatura: (ruta, jpeg) => invoke('poner_miniatura', { ruta, jpeg: Array.from(jpeg) }),
   video: (ruta) => direccion(ruta),
   imagen: (ruta) => direccion(ruta.replace(/\.mp4$/i, '.jpg')),

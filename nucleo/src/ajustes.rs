@@ -10,6 +10,7 @@ pub struct Ajustes {
     pub atajos: Atajos,
     pub automatico: Automatico,
     pub sonido: Sonido,
+    pub en_juego: EnJuego,
     pub compartir: Compartir,
     pub edicion: Edicion,
     pub apariencia: Apariencia,
@@ -27,6 +28,28 @@ pub struct Apariencia {
 pub struct Sonido {
     /// Volumen del aviso al guardar, de 0 (apagado) a 1.
     pub aviso: f32,
+}
+
+/// El aviso que aparece sobre el juego.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct EnJuego {
+    pub aviso: bool,
+    pub lugar: Lugar,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Lugar {
+    Izquierda,
+    Centro,
+    Derecha,
+}
+
+impl Default for EnJuego {
+    fn default() -> Self {
+        Self { aviso: true, lugar: Lugar::Centro }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -50,6 +73,18 @@ impl Default for Sonido {
     }
 }
 
+impl Apariencia {
+    /// El color principal, para lo que se dibuja fuera de la ventana.
+    pub fn color(&self) -> [u8; 3] {
+        match self.acento.as_str() {
+            "ambar" => [0xf2, 0xbf, 0x3a],
+            "hielo" => [0x74, 0xc3, 0xf0],
+            "menta" => [0x66, 0xcf, 0xa0],
+            _ => [0xff, 0x7a, 0x45],
+        }
+    }
+}
+
 impl Default for Apariencia {
     fn default() -> Self {
         Self { tema: "negro".into(), acento: "brasa".into() }
@@ -68,6 +103,8 @@ pub struct Captura {
     pub fps: u32,
     pub mbps: u32,
     pub microfono: bool,
+    /// Quién comprime el video: `auto`, `procesador` o el nombre de una tarjeta gráfica.
+    pub grafica: String,
     /// Vacío usa Videos\Clipazo.
     pub carpeta: String,
     /// Reconocer cualquier juego, no solo los de la lista.
@@ -118,6 +155,7 @@ impl Default for Captura {
             fps: 60,
             mbps: 20,
             microfono: true,
+            grafica: "auto".into(),
             carpeta: String::new(),
             detectar: true,
             juegos: Vec::new(),

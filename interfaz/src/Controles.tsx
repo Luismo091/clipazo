@@ -1,4 +1,5 @@
 import type { InputHTMLAttributes } from 'preact';
+import { useLayoutEffect, useRef } from 'preact/hooks';
 
 type Props = Omit<InputHTMLAttributes<HTMLInputElement>, 'role' | 'type' | 'list'> & { min: number; max: number; value: number };
 
@@ -14,4 +15,22 @@ export function Segmento<T extends string | number>({ titulo, valor, valores, po
       {valores.map(([v, t]) => <button key={v} aria-pressed={v === valor} onClick={() => poner(v)}>{t}</button>)}
     </div>
   );
+}
+
+/** La luz de la sección abierta: una sola pieza que se desliza de un botón a otro. */
+export function Guia({ de }: { de: unknown }) {
+  const guia = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const g = guia.current!;
+    const poner = () => {
+      const b = g.parentElement!.querySelector<HTMLElement>('[aria-pressed="true"]');
+      if (b) g.style.transform = `translate(${b.offsetLeft}px, ${b.offsetTop}px) scaleX(${b.offsetWidth / 100})`;
+    };
+    // Al cambiar el ancho de la ventana o al llegar la letra, los botones se mueven.
+    const o = new ResizeObserver(poner);
+    o.observe(g.parentElement!);
+    poner();
+    return () => o.disconnect();
+  }, [de]);
+  return <i class="guia" ref={guia} />;
 }

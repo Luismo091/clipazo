@@ -1,10 +1,11 @@
 import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
-import { Rango, Segmento as Grupo } from './Controles';
+import { Avanzado } from './Avanzado';
+import { Guia, Rango, Segmento as Grupo } from './Controles';
 import { Creditos } from './Creditos';
 import { JuegosVista } from './JuegosVista';
 import type { Ajustes, Api, Clip, Estado, Formato } from './tipos';
-import { type Calidad, CALIDADES, calidadDe, mbpsDe, mbPorSegundo, num, peso, tiempo } from './util';
+import { type Calidad, CALIDADES, calidadDe, corto, mbpsDe, mbPorSegundo, num, peso, tiempo } from './util';
 
 interface Props {
   ajustes: Ajustes;
@@ -14,9 +15,10 @@ interface Props {
   inicio?: Awaited<ReturnType<Api['inicio']>>;
   abrirCarpeta: () => void;
   probarAviso: () => void;
+  probarEnJuego: () => void;
 }
 
-const SECCIONES = ['Captura', 'Juegos', 'Compartir', 'Atajos', 'Sonido', 'Almacenamiento', 'Apariencia', 'Edits automáticos', 'Créditos'] as const;
+const SECCIONES = ['Captura', 'Juegos', 'Compartir', 'Atajos', 'Avisos', 'Almacenamiento', 'Apariencia', 'Edits automáticos', 'Avanzado', 'Créditos'] as const;
 const FABRICA = { guardar: 'F8', marcar: 'F7' };
 
 export function Casilla({ on, poner, titulo, nota }: { on: boolean; poner: (v: boolean) => void; titulo: string; nota: string }) {
@@ -78,7 +80,7 @@ function Atajo({ titulo, nota, valor, otro, fabrica, poner }: { titulo: string; 
   );
 }
 
-export function AjustesVista({ ajustes: a, estado, cambiar, clips, inicio, abrirCarpeta, probarAviso }: Props) {
+export function AjustesVista({ ajustes: a, estado, cambiar, clips, inicio, abrirCarpeta, probarAviso, probarEnJuego }: Props) {
   const [seccion, setSeccion] = useState<(typeof SECCIONES)[number]>('Captura');
   const captura = (c: Partial<Ajustes['captura']>) => cambiar({ ...a, captura: { ...a.captura, ...c } });
   const auto = (c: Partial<Ajustes['automatico']>) => cambiar({ ...a, automatico: { ...a.automatico, ...c } });
@@ -98,8 +100,9 @@ export function AjustesVista({ ajustes: a, estado, cambiar, clips, inicio, abrir
     <main class="ajustes">
       <nav aria-label="Ajustes">
         {SECCIONES.map((s) => <button key={s} aria-pressed={s === seccion} onClick={() => setSeccion(s)}>{s}</button>)}
+        <Guia de={seccion} />
       </nav>
-      <div class="col">
+      <div class="col" key={seccion}>
         <h1>{seccion}</h1>
         {seccion === 'Captura' && (
           <>
@@ -137,6 +140,7 @@ export function AjustesVista({ ajustes: a, estado, cambiar, clips, inicio, abrir
             <p class="sua">Clipazo no sube nada por su cuenta: el clip queda en tu portapapeles y tú decides dónde pegarlo.</p>
           </>
         )}
+        {seccion === 'Avanzado' && <Avanzado captura={a.captura} estado={estado} cambiar={captura} />}
         {seccion === 'Créditos' && <Creditos version={inicio?.version ?? ''} />}
         {seccion === 'Edits automáticos' && (
           <>
@@ -157,10 +161,14 @@ export function AjustesVista({ ajustes: a, estado, cambiar, clips, inicio, abrir
             <Atajo titulo="Marcar momento" nota="Señala una jugada y la guarda completa." valor={a.atajos.marcar} otro={a.atajos.guardar} fabrica={FABRICA.marcar} poner={(marcar) => cambiar({ ...a, atajos: { ...a.atajos, marcar } })} />
           </>
         )}
-        {seccion === 'Sonido' && (
+        {seccion === 'Avisos' && (
           <>
+            <div class="panel caja"><Casilla on={a.en_juego.aviso} poner={(aviso) => cambiar({ ...a, en_juego: { ...a.en_juego, aviso } })} titulo="Avisar sobre el juego" nota="Un letrero de dos segundos confirma que el clip ya está guardado. No sale en tus clips ni recibe clics." /></div>
+            {a.en_juego.aviso && (
+              <Opcion titulo="Dónde aparece" nota="Siempre arriba, por debajo del marcador."><div class="fila"><Grupo titulo="Dónde aparece" valor={a.en_juego.lugar} valores={[['izquierda', 'Izquierda'], ['centro', 'Centro'], ['derecha', 'Derecha']]} poner={(lugar) => cambiar({ ...a, en_juego: { ...a.en_juego, lugar } })} /><button class="borde" onClick={probarEnJuego}>Ver</button></div></Opcion>
+            )}
             <label class="col" style={{ gap: 6 }}>
-              <strong>Aviso al guardar: {a.sonido.aviso > 0 ? `${num(a.sonido.aviso * 100)} %` : 'apagado'}</strong>
+              <strong>Sonido al guardar: {a.sonido.aviso > 0 ? `${num(a.sonido.aviso * 100)} %` : 'apagado'}</strong>
               <span class="sua">Suena en cuanto el clip está a salvo, sin salir del juego. No queda grabado en tus clips.</span>
               <Rango min={0} max={1} step={0.05} value={a.sonido.aviso} onInput={(e) => cambiar({ ...a, sonido: { aviso: +e.currentTarget.value } })} />
             </label>
@@ -196,7 +204,7 @@ export function AjustesVista({ ajustes: a, estado, cambiar, clips, inicio, abrir
         ) : (
           <div class="sua">Cuando grabes, aquí verás cuánto procesador usa de verdad.</div>
         )}
-        <div class="sua">Video a {mbps} Mbps. Lo comprime la tarjeta gráfica.</div>
+        <div class="sua">Video a {mbps} Mbps. Lo comprime {(estado?.codificador || a.captura.grafica).toLowerCase() === 'procesador' ? 'tu procesador' : estado?.codificador ? `la ${corto(estado.codificador)}` : 'la tarjeta gráfica'}.</div>
       </aside>
     </main>
   );

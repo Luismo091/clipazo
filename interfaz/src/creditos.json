@@ -92,6 +92,7 @@
   {"nombre":"muda","version":"0.22.3","licencia":"Apache-2.0 OR MIT","sitio":"https://github.com/tauri-apps/muda"},
   {"nombre":"new_debug_unreachable","version":"1.0.6","licencia":"MIT","sitio":"https://github.com/mbrubeck/rust-debug-unreachable"},
   {"nombre":"num-conv","version":"0.2.2","licencia":"MIT OR Apache-2.0","sitio":"https://github.com/jhpratt/num-conv"},
+  {"nombre":"nvEncodeAPI.h","version":"13.1","licencia":"MIT","sitio":"https://developer.nvidia.com/video-codec-sdk"},
   {"nombre":"option-ext","version":"0.2.0","licencia":"MPL-2.0","sitio":"https://github.com/soc/option-ext.git"},
   {"nombre":"parking_lot","version":"0.12.5","licencia":"MIT OR Apache-2.0","sitio":"https://github.com/Amanieu/parking_lot"},
   {"nombre":"parking_lot_core","version":"0.9.12","licencia":"MIT OR Apache-2.0","sitio":"https://github.com/Amanieu/parking_lot"},

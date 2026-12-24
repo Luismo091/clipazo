@@ -5,11 +5,13 @@ pub mod audio;
 pub mod aviso;
 pub mod biblioteca;
 pub mod cinta;
+pub mod color;
 pub mod detector;
 pub mod edicion;
 pub mod exportar;
 pub mod juegos;
 pub mod mp4;
+pub mod placa;
 pub mod teclas;
 
 /// El tiempo se mide en unidades de 100 ns, igual que en Windows.

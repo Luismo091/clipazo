@@ -7,6 +7,7 @@ const PRINCIPALES: [string, string, string][] = [
   ['Preact', 'La interfaz. Jason Miller y colaboradores.', 'MIT'],
   ['windows-rs', 'La conexión con Windows. Microsoft.', 'MIT o Apache 2.0'],
   ['webview2-com', 'Los ajustes finos de la ventana. Bill Avery.', 'MIT'],
+  ['NVENC', 'La forma de hablarle al compresor de las tarjetas NVIDIA. NVIDIA Corporation.', 'MIT, la cabecera'],
   ['Bai Jamjuree', 'La tipografía. Cadson Demak, por medio de Fontsource.', 'SIL Open Font License 1.1'],
 ];
 
@@ -28,7 +29,7 @@ export function Creditos({ version }: { version: string }) {
         <div><dt>FFmpeg</dt><dd>Exporta y crea los edits. Es un programa aparte que instalas tú: Clipazo no lo incluye.<span class="sua">LGPL 2.1 o GPL 2, según la versión</span></dd></div>
         <div><dt>WebView2</dt><dd>Muestra la ventana. Viene con Windows y es de Microsoft.<span class="sua">Términos de Microsoft</span></dd></div>
       </dl>
-      <p class="sua">Los sonidos, los íconos y el logo son propios de Clipazo.</p>
+      <p class="sua">Los sonidos, los íconos y el logo son propios de Clipazo. El logo de cada juego se lee del juego instalado en tu equipo: Clipazo no trae ninguno.</p>
       <div class="col">
         <h2>Todos los componentes ({lista.length})</h2>
         <ul class="componentes">{lista.map((c) => <li key={c.nombre + c.version}><span>{c.nombre} <span class="sua">{c.version}</span></span><span class="sua">{c.licencia}</span></li>)}</ul>

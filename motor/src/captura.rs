@@ -3,8 +3,9 @@
 //! No se engancha al juego ni toca su proceso: lee la misma imagen que Windows ya compone.
 //! La imagen nunca sale de la tarjeta gráfica hasta estar comprimida.
 
-use crate::codificador::{Formato, Video};
+use crate::codificador::{Formato, Imagen, Quien, Video};
 use crate::sesion::Cintas;
+use crate::tarjetas::{anotar_lenta, candidatos, es, es_lenta, Candidato, AUTOMATICA};
 use crate::ventanas::{ahora, iniciar_com};
 use anyhow::{anyhow, bail, Context, Result};
 use clipazo_nucleo::ajustes::Captura as Ajustes;
@@ -17,16 +18,16 @@ use windows::Foundation::TimeSpan;
 use windows::Graphics::Capture::{Direct3D11CaptureFramePool, GraphicsCaptureItem};
 use windows::Graphics::DirectX::Direct3D11::IDirect3DDevice;
 use windows::Graphics::DirectX::DirectXPixelFormat;
-use windows::Win32::Foundation::{CloseHandle, HANDLE, HMODULE, HWND, LUID, RECT};
+use windows::Graphics::SizeInt32;
+use windows::Win32::Foundation::{CloseHandle, HANDLE, HMODULE, HWND, RECT};
 use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_UNKNOWN;
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::Common::{
     DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709, DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709, DXGI_FORMAT_NV12, DXGI_RATIONAL,
     DXGI_SAMPLE_DESC,
 };
-use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIAdapter1, IDXGIDevice, IDXGIFactory1};
+use windows::Win32::Graphics::Dxgi::{IDXGIAdapter1, IDXGIDevice};
 use windows::Win32::Graphics::Gdi::{MonitorFromWindow, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY};
-use windows::Win32::Media::MediaFoundation::{IMF2DBuffer, IMFSample, MFCreateDXGISurfaceBuffer, MFCreateSample};
 use windows::Win32::Media::{timeBeginPeriod, timeEndPeriod};
 use windows::Win32::System::Threading::{
     CreateWaitableTimerExW, GetCurrentProcess, GetCurrentThread, ProcessPowerThrottling, SetProcessInformation, SetThreadPriority,
@@ -37,7 +38,7 @@ use windows::Win32::System::WinRT::Direct3D11::{CreateDirect3D11DeviceFromDXGIDe
 use windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemInterop;
 
 /// Imágenes en juego a la vez entre el conversor y el codificador.
-const TEXTURAS: usize = 10;
+pub const TEXTURAS: usize = 10;
 
 #[derive(Clone, Copy)]
 pub enum Destino {
@@ -46,40 +47,62 @@ pub enum Destino {
     Pantalla,
 }
 
+/// Por qué dejó de grabar.
+enum Fin {
+    Pedido,
+    /// Esta tarjeta no alcanza y hay otra por probar.
+    Lenta,
+}
+
 /// Graba hasta que `parar` sea verdadero. Bloquea el hilo.
 pub fn grabar(destino: Destino, a: &Ajustes, parar: &AtomicBool, cintas: Arc<Mutex<Cintas>>) -> Result<()> {
     iniciar_com();
     let _pausas = PausasCortas::pedir();
     unsafe {
         let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
-        let ventana = match destino {
-            Destino::Ventana(v) => HWND(v as *mut _),
-            Destino::Pantalla => HWND::default(),
-        };
-        let cercano = if let Destino::Ventana(_) = destino { MONITOR_DEFAULTTONEAREST } else { MONITOR_DEFAULTTOPRIMARY };
-        let monitor = MonitorFromWindow(ventana, cercano);
-        let (adaptador, luid) = adaptador_de(monitor)?;
-        let (dispositivo, contexto) = crear_dispositivo(&adaptador)?;
-
-        let interop = factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()?;
-        let origen: GraphicsCaptureItem = match destino {
-            Destino::Ventana(_) => interop.CreateForWindow(ventana),
-            Destino::Pantalla => interop.CreateForMonitor(monitor),
+        while let Fin::Lenta = tomar(destino, a, parar, &cintas)? {
+            // La otra tarjeta comprime distinto: lo grabado hasta aquí no se puede mezclar.
+            let mut c = cintas.lock().unwrap();
+            c.video.vaciar();
+            (c.sps, c.pps, c.cuadros, c.perdidos) = (vec![], vec![], 0, 0);
         }
-        .context("Windows no dejó capturar esta ventana")?;
-        let mut tamano = origen.Size()?;
-        if tamano.Width < 64 || tamano.Height < 64 {
-            bail!("la ventana está minimizada");
-        }
+    }
+    Ok(())
+}
 
-        let abrir = |f: Formato| {
-            let recibe = cintas.clone();
-            let avisa = cintas.clone();
-            Video::abrir(
-            &dispositivo,
-            luid,
-            f,
-            move |pts, cuadro| {
+/// Abre el primer codificador que pueda con lo pedido. Solo si ninguno puede se baja un escalón.
+#[allow(clippy::type_complexity)]
+unsafe fn elegir(
+    a: &Ajustes,
+    lista: &[Candidato],
+    tamano: (u32, u32),
+    cintas: &Arc<Mutex<Cintas>>,
+) -> Result<(ID3D11Device, ID3D11DeviceContext, Video, Formato, usize)> {
+    let pedido = medida(tamano.0, tamano.1, a.alto);
+    let menor = medida(tamano.0, tamano.1, a.alto.min(1080));
+    let mut escalones = vec![(pedido, a.fps), (pedido, a.fps.min(120)), (menor, a.fps.min(120)), (menor, a.fps.min(60))];
+    escalones.dedup();
+    let mut error = anyhow!("sin formatos");
+    // Abrir una tarjeta la despierta: cada una se abre solo si llega su turno.
+    let mut abiertas: Vec<Option<(ID3D11Device, ID3D11DeviceContext)>> = vec![None; lista.len()];
+    for &((ancho, alto), fps) in &escalones {
+        for (i, c) in lista.iter().enumerate() {
+            if a.grafica == AUTOMATICA && i + 1 < lista.len() && es_lenta(c, alto, fps) {
+                continue;
+            }
+            let (d, contexto) = match &abiertas[i] {
+                Some(x) => x.clone(),
+                None => match crear_dispositivo(&c.tarjeta.adaptador) {
+                    Ok(x) => abiertas[i].insert(x).clone(),
+                    Err(e) => {
+                        error = e;
+                        continue;
+                    }
+                },
+            };
+            let f = Formato { ancho, alto, fps, mbps: a.mbps };
+            let (recibe, avisa) = (cintas.clone(), cintas.clone());
+            let salida = move |pts, cuadro: clipazo_nucleo::mp4::Cuadro| {
                 let mut c = recibe.lock().unwrap();
                 if let Some(s) = cuadro.sps {
                     c.sps = s;
@@ -88,120 +111,145 @@ pub fn grabar(destino: Destino, a: &Ajustes, parar: &AtomicBool, cintas: Arc<Mut
                     c.pps = p;
                 }
                 c.video.meter(&cuadro.datos, pts, cuadro.clave);
-            },
-            move |e| avisa.lock().unwrap().fallo = Some(e),
-            )
-        };
-        // Si la tarjeta no puede con lo pedido, se baja un escalón en lugar de no grabar.
-        let pedido = medida(tamano.Width as u32, tamano.Height as u32, a.alto);
-        let menor = medida(tamano.Width as u32, tamano.Height as u32, a.alto.min(1080));
-        let escalones = [(pedido, a.fps), (pedido, a.fps.min(120)), (menor, a.fps.min(120)), (menor, a.fps.min(60))];
-        let mut abierto = Err(anyhow!("sin formatos"));
-        for (i, &((ancho, alto), fps)) in escalones.iter().enumerate() {
-            if i > 0 && escalones[i - 1] == escalones[i] {
-                continue;
+            };
+            match Video::abrir(&d, c.quien, f, salida, move |e| avisa.lock().unwrap().fallo = Some(e)) {
+                Ok(v) => return Ok((d, contexto, v, f, i)),
+                Err(e) => error = e,
             }
-            let f = Formato { ancho, alto, fps, mbps: a.mbps };
-            abierto = abrir(f).map(|c| (c, f));
-            if abierto.is_ok() {
+        }
+    }
+    Err(error)
+}
+
+unsafe fn abrir_origen(destino: Destino, ventana: HWND, monitor: HMONITOR) -> Result<(GraphicsCaptureItem, SizeInt32)> {
+    let interop = factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()?;
+    let origen: GraphicsCaptureItem = match destino {
+        Destino::Ventana(_) => interop.CreateForWindow(ventana),
+        Destino::Pantalla => interop.CreateForMonitor(monitor),
+    }
+    .context("Windows no dejó capturar esta ventana")?;
+    let tamano = origen.Size()?;
+    if tamano.Width < 64 || tamano.Height < 64 {
+        bail!("la ventana está minimizada");
+    }
+    Ok((origen, tamano))
+}
+
+unsafe fn tomar(destino: Destino, a: &Ajustes, parar: &AtomicBool, cintas: &Arc<Mutex<Cintas>>) -> Result<Fin> {
+    let ventana = match destino {
+        Destino::Ventana(v) => HWND(v as *mut _),
+        Destino::Pantalla => HWND::default(),
+    };
+    let cercano = if let Destino::Ventana(_) = destino { MONITOR_DEFAULTTONEAREST } else { MONITOR_DEFAULTTOPRIMARY };
+    let monitor = MonitorFromWindow(ventana, cercano);
+
+    // Un juego que recién abre puede tardar en tener su ventana lista.
+    let limite = ahora() + 8 * SEGUNDO;
+    let (origen, mut tamano) = loop {
+        match abrir_origen(destino, ventana, monitor) {
+            Ok(x) => break x,
+            Err(e) if parar.load(Ordering::Relaxed) || ahora() > limite => return Err(e),
+            Err(_) => std::thread::sleep(std::time::Duration::from_millis(200)),
+        }
+    };
+
+    let lista = candidatos(&a.grafica, monitor)?;
+    let (dispositivo, contexto, codificador, f, cual) = elegir(a, &lista, (tamano.Width as u32, tamano.Height as u32), cintas)?;
+    let elegido = &lista[cual];
+    // Otra tarjeta que todavía no se haya descartado para este formato.
+    let hay_otra = a.grafica == AUTOMATICA
+        && lista.iter().any(|c| c.quien != Quien::Procesador && c.nombre() != elegido.nombre() && !es_lenta(c, f.alto, f.fps));
+    {
+        let pedido = medida(tamano.Width as u32, tamano.Height as u32, a.alto);
+        let mut c = cintas.lock().unwrap();
+        (c.ancho, c.alto, c.fps) = (f.ancho, f.alto, f.fps);
+        c.codificador = elegido.nombre().into();
+        c.nota = if a.grafica != AUTOMATICA && !es(elegido, &a.grafica) {
+            Some(format!("No pude usar {} para grabar. Estoy usando {}", a.grafica, elegido.nombre()))
+        } else if (f.alto, f.fps) != (pedido.1, a.fps) {
+            Some(format!("Tu equipo no pudo con {}p a {} fps. Estoy grabando a {}p y {} fps", pedido.1, a.fps, f.alto, f.fps))
+        } else {
+            None
+        };
+    }
+
+    let dxgi: IDXGIDevice = dispositivo.cast()?;
+    let winrt: IDirect3DDevice = CreateDirect3D11DeviceFromDXGIDevice(&dxgi)?.cast()?;
+    let formato = DirectXPixelFormat::B8G8R8A8UIntNormalized;
+    let cuadros = Direct3D11CaptureFramePool::CreateFreeThreaded(&winrt, formato, 2, tamano)?;
+    let sesion = cuadros.CreateCaptureSession(&origen)?;
+    // Estas opciones dependen de la versión de Windows.
+    let _ = sesion.SetIsBorderRequired(false);
+    let _ = sesion.SetIsCursorCaptureEnabled(matches!(destino, Destino::Pantalla));
+    let periodo = SEGUNDO / f.fps as i64;
+    let _ = sesion.SetMinUpdateInterval(TimeSpan { Duration: periodo / 2 });
+    sesion.StartCapture()?;
+
+    let mut conversor = Conversor::nuevo(&dispositivo, &contexto, (tamano.Width as u32, tamano.Height as u32), f)?;
+    let reloj = Reloj::nuevo()?;
+    let mut ultima: Option<ID3D11Texture2D> = None;
+    let mut siguiente = ahora() + periodo;
+    let mut fin = Fin::Pedido;
+    while !parar.load(Ordering::Relaxed) {
+        reloj.esperar(siguiente);
+        let pts = siguiente;
+        siguiente += periodo;
+        // Tras una pausa larga del sistema se retoma, en vez de disparar cuadros atrasados.
+        if ahora() - siguiente > 4 * periodo {
+            siguiente = ahora() + periodo;
+        }
+
+        // Si llegaron varios cuadros solo interesa el más nuevo.
+        let mut nuevo = None;
+        while let Ok(c) = cuadros.TryGetNextFrame() {
+            nuevo = Some(c);
+        }
+        if let Some(c) = nuevo {
+            let t = c.ContentSize()?;
+            if t != tamano && t.Width >= 64 && t.Height >= 64 {
+                tamano = t;
+                drop(c);
+                cuadros.Recreate(&winrt, formato, 2, tamano)?;
+                conversor = Conversor::nuevo(&dispositivo, &contexto, (t.Width as u32, t.Height as u32), f)?;
+            } else {
+                let acceso: IDirect3DDxgiInterfaceAccess = c.Surface()?.cast()?;
+                let textura: ID3D11Texture2D = acceso.GetInterface()?;
+                ultima = Some(conversor.convertir(&textura)?);
+            }
+        }
+        if let Some(t) = &ultima {
+            let entro = codificador.enviar(Imagen { textura: t.clone(), pts, dura: periodo });
+            let mut c = cintas.lock().unwrap();
+            c.cuadros += 1;
+            c.perdidos += !entro as u64;
+            // Pierde más de uno de cada doce durante varios segundos.
+            if c.cuadros > f.fps as u64 * 8 && c.perdidos * 12 > c.cuadros {
+                if hay_otra {
+                    anotar_lenta(elegido, f.alto, f.fps);
+                    fin = Fin::Lenta;
+                    break;
+                }
+                if c.nota.is_none() {
+                    c.nota = Some(format!("{} no alcanza a grabar {}p a {} fps. Baja los FPS o la resolución en Ajustes", elegido.nombre(), f.alto, f.fps));
+                }
+            }
+            if c.fallo.is_some() {
                 break;
             }
         }
-        let (codificador, f) = abierto?;
-        {
-            let mut c = cintas.lock().unwrap();
-            (c.ancho, c.alto, c.fps) = (f.ancho, f.alto, f.fps);
-            c.codificador = codificador.nombre.clone();
-            if (f.alto, f.fps) != (pedido.1, a.fps) {
-                c.nota = Some(format!("Tu tarjeta gráfica no pudo con {}p a {} fps. Estoy grabando a {}p y {} fps", pedido.1, a.fps, f.alto, f.fps));
-            }
-        }
-
-        let dxgi: IDXGIDevice = dispositivo.cast()?;
-        let winrt: IDirect3DDevice = CreateDirect3D11DeviceFromDXGIDevice(&dxgi)?.cast()?;
-        let formato = DirectXPixelFormat::B8G8R8A8UIntNormalized;
-        let cuadros = Direct3D11CaptureFramePool::CreateFreeThreaded(&winrt, formato, 2, tamano)?;
-        let sesion = cuadros.CreateCaptureSession(&origen)?;
-        // Estas opciones dependen de la versión de Windows.
-        let _ = sesion.SetIsBorderRequired(false);
-        let _ = sesion.SetIsCursorCaptureEnabled(matches!(destino, Destino::Pantalla));
-        let periodo = SEGUNDO / f.fps as i64;
-        let _ = sesion.SetMinUpdateInterval(TimeSpan { Duration: periodo / 2 });
-        sesion.StartCapture()?;
-
-        let mut conversor = Conversor::nuevo(&dispositivo, &contexto, (tamano.Width as u32, tamano.Height as u32), f)?;
-        let reloj = Reloj::nuevo()?;
-        let mut ultima: Option<ID3D11Texture2D> = None;
-        let mut siguiente = ahora() + periodo;
-        while !parar.load(Ordering::Relaxed) {
-            reloj.esperar(siguiente);
-            let pts = siguiente;
-            siguiente += periodo;
-            // Tras una pausa larga del sistema se retoma, en vez de disparar cuadros atrasados.
-            if ahora() - siguiente > 4 * periodo {
-                siguiente = ahora() + periodo;
-            }
-
-            // Si llegaron varios cuadros solo interesa el más nuevo.
-            let mut nuevo = None;
-            while let Ok(c) = cuadros.TryGetNextFrame() {
-                nuevo = Some(c);
-            }
-            if let Some(c) = nuevo {
-                let t = c.ContentSize()?;
-                if t != tamano && t.Width >= 64 && t.Height >= 64 {
-                    tamano = t;
-                    drop(c);
-                    cuadros.Recreate(&winrt, formato, 2, tamano)?;
-                    conversor = Conversor::nuevo(&dispositivo, &contexto, (t.Width as u32, t.Height as u32), f)?;
-                } else {
-                    let acceso: IDirect3DDxgiInterfaceAccess = c.Surface()?.cast()?;
-                    let textura: ID3D11Texture2D = acceso.GetInterface()?;
-                    ultima = Some(conversor.convertir(&textura)?);
-                }
-            }
-            if let Some(t) = &ultima {
-                let entro = codificador.enviar(muestra(t, pts, periodo)?);
-                let mut c = cintas.lock().unwrap();
-                c.cuadros += 1;
-                c.perdidos += !entro as u64;
-                if c.nota.is_none() && c.cuadros > f.fps as u64 * 10 && c.perdidos * 12 > c.cuadros {
-                    c.nota = Some(format!("Tu tarjeta gráfica no alcanza a grabar {}p a {} fps. Baja los FPS o la resolución en Ajustes", f.alto, f.fps));
-                }
-                if c.fallo.is_some() {
-                    break;
-                }
-            }
-        }
-        let _ = sesion.Close();
-        let _ = cuadros.Close();
     }
-    Ok(())
+    let _ = sesion.Close();
+    let _ = cuadros.Close();
+    Ok(fin)
 }
 
 /// Nunca agranda la imagen. H.264 en la tarjeta gráfica llega a 4096 de ancho.
-fn medida(ancho: u32, alto: u32, maximo: u32) -> (u32, u32) {
+pub fn medida(ancho: u32, alto: u32, maximo: u32) -> (u32, u32) {
     let h = alto.min(maximo).min(4096 * alto / ancho);
     ((ancho * h / alto) & !1, h & !1)
 }
 
-/// La tarjeta que dibuja ese monitor: así la imagen no tiene que cruzar entre tarjetas.
-unsafe fn adaptador_de(monitor: HMONITOR) -> Result<(IDXGIAdapter1, LUID)> {
-    let fabrica: IDXGIFactory1 = CreateDXGIFactory1()?;
-    for i in 0.. {
-        let Ok(a) = fabrica.EnumAdapters1(i) else { break };
-        for j in 0.. {
-            let Ok(s) = a.EnumOutputs(j) else { break };
-            if s.GetDesc()?.Monitor == monitor {
-                let luid = a.GetDesc1()?.AdapterLuid;
-                return Ok((a, luid));
-            }
-        }
-    }
-    bail!("no encontré la tarjeta gráfica de esta pantalla")
-}
-
-unsafe fn crear_dispositivo(a: &IDXGIAdapter1) -> Result<(ID3D11Device, ID3D11DeviceContext)> {
+pub unsafe fn crear_dispositivo(a: &IDXGIAdapter1) -> Result<(ID3D11Device, ID3D11DeviceContext)> {
     let (mut d, mut c) = (None, None);
     let marcas = D3D11_CREATE_DEVICE_BGRA_SUPPORT
         | D3D11_CREATE_DEVICE_VIDEO_SUPPORT
@@ -221,16 +269,6 @@ unsafe fn crear_dispositivo(a: &IDXGIAdapter1) -> Result<(ID3D11Device, ID3D11De
     let (d, c) = (d.context("sin dispositivo")?, c.context("sin contexto")?);
     let _ = c.cast::<ID3D11Multithread>()?.SetMultithreadProtected(true);
     Ok((d, c))
-}
-
-unsafe fn muestra(t: &ID3D11Texture2D, pts: i64, dura: i64) -> Result<IMFSample> {
-    let b = MFCreateDXGISurfaceBuffer(&ID3D11Texture2D::IID, t, 0, false)?;
-    b.SetCurrentLength(b.cast::<IMF2DBuffer>()?.GetContiguousLength()?)?;
-    let m = MFCreateSample()?;
-    m.AddBuffer(&b)?;
-    m.SetSampleTime(pts)?;
-    m.SetSampleDuration(dura)?;
-    Ok(m)
 }
 
 /// Pasa de RGB a NV12 y ajusta el tamaño, todo dentro de la tarjeta gráfica.
@@ -321,7 +359,7 @@ impl Conversor {
     }
 }
 
-unsafe fn textura(d: &ID3D11Device, f: Formato) -> Result<ID3D11Texture2D> {
+pub unsafe fn textura(d: &ID3D11Device, f: Formato) -> Result<ID3D11Texture2D> {
     let mut desc = D3D11_TEXTURE2D_DESC {
         Width: f.ancho,
         Height: f.alto,
@@ -406,86 +444,48 @@ mod pruebas {
         assert_eq!(medida(1080, 1920, 720), (404, 720));
     }
 
-    /// Codifica un segundo de cada formato con la tarjeta real: `cargo test -p clipazo-motor -- --ignored --nocapture`.
-    #[test]
-    #[ignore = "necesita una tarjeta gráfica con codificador H.264"]
-    fn la_tarjeta_admite_los_formatos_de_los_ajustes() {
-        iniciar_com();
-        unsafe {
-            MFStartup(MF_VERSION, MFSTARTUP_FULL).unwrap();
-            let monitor = MonitorFromWindow(HWND::default(), MONITOR_DEFAULTTOPRIMARY);
-            let (adaptador, luid) = adaptador_de(monitor).unwrap();
-            let (d, _) = crear_dispositivo(&adaptador).unwrap();
-            for (ancho, alto, fps) in [(1280, 720, 60), (1920, 1080, 120), (1920, 1080, 165), (1920, 1080, 240), (2560, 1440, 144), (2560, 1440, 240), (3840, 2160, 60), (3840, 2160, 120)] {
-                let f = Formato { ancho, alto, fps, mbps: 40 };
-                let (tx, rx) = std::sync::mpsc::channel();
-                let fallo = tx.clone();
-                let v = Video::abrir(&d, luid, f, move |_, c| drop(tx.send(Ok(c.datos.len()))), move |e| drop(fallo.send(Err(e))));
-                let v = match v {
-                    Ok(v) => v,
-                    Err(e) => {
-                        println!("{ancho}x{alto} a {fps}: no lo acepta ({e:#})");
-                        continue;
-                    }
-                };
-                let inicio = std::time::Instant::now();
-                let t: Vec<_> = (0..TEXTURAS).map(|_| textura(&d, f).unwrap()).collect();
-                let periodo = SEGUNDO / fps as i64;
-                let mut entraron = 0;
-                while entraron < fps as i64 {
-                    if v.enviar(muestra(&t[entraron as usize % TEXTURAS], entraron * periodo, periodo).unwrap()) {
-                        entraron += 1;
-                    } else {
-                        std::thread::sleep(std::time::Duration::from_micros(300));
-                    }
-                }
-                drop(v);
-                let salidas: Vec<_> = rx.iter().collect();
-                let error = salidas.iter().find_map(|s| s.as_ref().err());
-                println!("{ancho}x{alto} a {fps}: {} cuadros en {} ms {}", salidas.len(), inicio.elapsed().as_millis(), error.cloned().unwrap_or_default());
-            }
-        }
-    }
-
     /// A ritmo real: con la imagen quieta se repite la misma textura, y en juego se alternan.
+    /// `cargo test -p clipazo-motor -- --ignored --nocapture`, con `TARJETA=NVIDIA` para una sola.
     #[test]
     #[ignore = "necesita una tarjeta gráfica con codificador H.264"]
     fn cada_tarjeta_aguanta_el_ritmo() {
+        use crate::tarjetas::{candidatos, AUTOMATICA};
         iniciar_com();
         let _pausas = PausasCortas::pedir();
+        let solo = std::env::var("TARJETA").unwrap_or_default();
         unsafe {
             MFStartup(MF_VERSION, MFSTARTUP_FULL).unwrap();
-            let fabrica: IDXGIFactory1 = CreateDXGIFactory1().unwrap();
-            let solo = std::env::var("TARJETA").unwrap_or_default();
-            for a in (0..).map_while(|i| fabrica.EnumAdapters1(i).ok()) {
-                let desc = a.GetDesc1().unwrap();
-                let nombre = String::from_utf16_lossy(&desc.Description);
-                if !nombre.contains(&solo) {
-                    continue;
-                }
-                let salidas = (0..).map_while(|i| a.EnumOutputs(i).ok()).count();
-                println!("{}: {salidas} pantallas", nombre.trim_end_matches('\0'));
-                let Ok((d, _)) = crear_dispositivo(&a) else { continue };
-                for (alto, fps) in [(1080, 60), (1080, 120), (1080, 240), (1440, 144)] {
+            let monitor = MonitorFromWindow(HWND::default(), MONITOR_DEFAULTTOPRIMARY);
+            for c in candidatos(AUTOMATICA, monitor).unwrap().iter().filter(|c| c.nombre().contains(&solo)) {
+                let Ok((d, _)) = crear_dispositivo(&c.tarjeta.adaptador) else { continue };
+                for (alto, fps) in [(1080, 60), (1080, 120), (1080, 240), (1440, 144), (2160, 60)] {
                     for quieta in [false, true] {
                         let f = Formato { ancho: alto * 16 / 9, alto, fps, mbps: 30 };
-                        let v = match Video::abrir(&d, desc.AdapterLuid, f, |_, _| {}, |e| println!("{e}")) {
+                        let titulo = format!("{} {:?} | {alto}p{fps}", c.nombre(), c.quien);
+                        let (tx, rx) = std::sync::mpsc::channel();
+                        let v = match Video::abrir(&d, c.quien, f, move |pts, q| drop(tx.send((pts, q))), |e| println!("{e}")) {
                             Ok(v) => v,
                             Err(e) => {
-                                println!("{} | {alto}p{fps}: no abre ({e:#})", nombre.trim_end_matches('\0'));
+                                println!("{titulo}: no abre ({e:#})");
                                 continue;
                             }
                         };
                         let t: Vec<_> = (0..TEXTURAS).map(|_| textura(&d, f).unwrap()).collect();
-                        let (reloj, periodo, total) = (Reloj::nuevo().unwrap(), SEGUNDO / fps as i64, fps as i64 * 2);
+                        let (reloj, periodo, total) = (Reloj::nuevo().unwrap(), SEGUNDO / fps as i64, fps as i64);
+                        let mut uso = crate::uso::Uso::default();
+                        uso.medir();
                         let (mut siguiente, mut perdidos) = (ahora(), 0);
                         for n in 0..total {
                             siguiente += periodo;
                             reloj.esperar(siguiente);
                             let cual = if quieta { 0 } else { n as usize % TEXTURAS };
-                            perdidos += !v.enviar(muestra(&t[cual], siguiente, periodo).unwrap()) as i64;
+                            perdidos += !v.enviar(Imagen { textura: t[cual].clone(), pts: n * periodo, dura: periodo }) as i64;
                         }
-                        println!("{} | {} | {alto}p{fps} {}: {perdidos} perdidos de {total}", nombre.trim_end_matches('\0'), v.nombre, if quieta { "quieta" } else { "alterna" });
+                        drop(v);
+                        let salieron: Vec<_> = rx.iter().collect();
+                        assert!(salieron.is_sorted_by_key(|(pts, _)| *pts), "{titulo}: cuadros en desorden");
+                        assert!(salieron[0].1.clave && salieron[0].1.sps.is_some() && salieron[0].1.pps.is_some(), "{titulo}: sin parámetros");
+                        println!("{titulo} {}: {perdidos} perdidos de {total}, salieron {}", if quieta { "quieta" } else { "alterna" }, salieron.len());
                     }
                 }
             }

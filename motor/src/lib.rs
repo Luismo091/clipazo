@@ -4,10 +4,14 @@ pub mod aviso;
 mod captura;
 mod codificador;
 pub mod editor;
+pub mod logos;
+mod nvidia;
+pub mod placa;
 pub mod portapapeles;
 pub mod servicio;
 mod sesion;
 mod sonido;
+pub mod tarjetas;
 pub mod uso;
 pub mod ventanas;
 

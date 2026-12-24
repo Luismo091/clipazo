@@ -2,17 +2,22 @@
 //!
 //!   clipazo-consola                  espera un juego y lo graba
 //!   clipazo-consola probar [seg]     graba la pantalla unos segundos, sin micrófono
-//!   clipazo-consola medir [seg]      graba solo en RAM, sin guardar nada, y muestra cuánto gasta
+//!   clipazo-consola medir [seg] [gráfica]  graba solo en RAM, sin guardar nada, y muestra cuánto gasta
+//!   clipazo-consola graficas         compara cuánto rinde cada tarjeta y el procesador
 //!   clipazo-consola editar <clip>    crea el edit de un clip guardado
 //!   clipazo-consola oir <clip>       muestra las reacciones que encuentra en un clip, sin cambiarlo
+//!   clipazo-consola aviso <juego>    muestra el aviso que sale al guardar un clip
+//!   clipazo-consola logos <juego>…   busca el logo de esos juegos en este equipo
 //!   clipazo-consola juegos           dice qué programas abiertos contarían como juego
 
 use anyhow::{bail, Context, Result};
+use clipazo_motor::placa::Noticia;
 use clipazo_motor::servicio::Servicio;
 use clipazo_motor::uso::Uso;
-use clipazo_motor::{carpeta, editor, guardar, leer_ajustes, preparar, ventanas, Destino, Sesion};
+use clipazo_motor::{carpeta, editor, guardar, leer_ajustes, logos, placa, preparar, tarjetas, ventanas, Destino, Sesion};
 use clipazo_nucleo::ajustes::Ajustes;
 use clipazo_nucleo::juegos::{ejecutable, reconocer, Reglas};
+use clipazo_nucleo::placa::Signo;
 use clipazo_nucleo::SEGUNDO;
 use std::path::Path;
 use std::sync::mpsc::channel;
@@ -20,7 +25,7 @@ use std::time::Duration;
 
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let ajustes = leer_ajustes()?;
+    let mut ajustes = leer_ajustes()?;
     match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
         [] => {
             println!("Esperando un juego. {} guarda y {} marca.", ajustes.atajos.guardar, ajustes.atajos.marcar);
@@ -33,6 +38,38 @@ fn main() -> Result<()> {
         ["probar", s] => probar(ajustes, s.parse().context("los segundos deben ser un número")?),
         ["medir"] => medir(ajustes, 20),
         ["medir", s] => medir(ajustes, s.parse().context("los segundos deben ser un número")?),
+        ["medir", s, g] => {
+            ajustes.captura.grafica = tarjetas::opciones().into_iter().find(|o| o.id.contains(g)).context("no hay una gráfica con ese nombre")?.id;
+            medir(ajustes, s.parse().context("los segundos deben ser un número")?)
+        }
+        ["logos", juegos @ ..] => {
+            logos::buscar(&juegos.iter().map(|j| j.to_string()).collect::<Vec<_>>());
+            for j in juegos {
+                match logos::leer(j) {
+                    Some(l) => println!("{j}: {}x{0} puntos, color {:?}", l.lado, l.color),
+                    None => println!("{j}: sin logo"),
+                }
+            }
+            Ok(())
+        }
+        ["aviso", juego] => {
+            let n = Noticia { titulo: "Clip guardado".into(), detalle: format!("30 s · {juego}"), juego: juego.to_string(), acento: ajustes.apariencia.color(), signo: Signo::Visto };
+            let (antes, mut uso) = (std::time::Instant::now(), Uso::default());
+            uso.medir();
+            placa::mostrar(n, ajustes.en_juego.lugar, None);
+            std::thread::sleep(Duration::from_millis(2600));
+            let (cpu, ram) = uso.medir();
+            println!("{:.1} ms de procesador en {:.1} s; {ram:.0} MB en total", cpu / 100.0 * antes.elapsed().as_secs_f32() * 1000.0 * std::thread::available_parallelism()?.get() as f32, antes.elapsed().as_secs_f32());
+            Ok(())
+        }
+        ["graficas"] => {
+            preparar()?;
+            let (alto, _) = ventanas::pantalla();
+            for (o, m) in tarjetas::opciones().iter().zip(tarjetas::comparar(&ajustes.captura, (alto * 16 / 9, alto))?) {
+                println!("{}{}: {} fps {}", o.nombre, if o.pantalla { " (dibuja la pantalla)" } else { "" }, m.fps, m.error.unwrap_or_default());
+            }
+            Ok(())
+        }
         ["editar", clip] => {
             println!("Edit listo: {}", editor::editar(Path::new(clip), &ajustes.edicion)?.display());
             Ok(())
@@ -52,7 +89,7 @@ fn main() -> Result<()> {
             }
             Ok(())
         }
-        _ => bail!("Uso: clipazo-consola [probar [segundos] | medir [segundos] | editar <clip> | oir <clip> | juegos]"),
+        _ => bail!("Uso: clipazo-consola [probar [segundos] | medir [segundos] [gráfica] | graficas | editar <clip> | oir <clip> | aviso <juego> | logos <juego>… | juegos]"),
     }
 }
 

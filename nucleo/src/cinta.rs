@@ -105,6 +105,11 @@ impl Cinta {
         self.podar(pts - self.largo);
     }
 
+    /// Olvida todo lo grabado. Un clip que se esté escribiendo no se entera.
+    pub fn vaciar(&mut self) {
+        *self = Self::nueva(self.largo, self.bloque);
+    }
+
     /// Suelta grupos enteros, y solo cuando el siguiente cuadro clave ya cubre el largo pedido.
     fn podar(&mut self, limite: i64) {
         while let Some(i) = self.entradas.iter().skip(1).position(|e| e.clave) {

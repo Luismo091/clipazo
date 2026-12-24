@@ -3,12 +3,14 @@
 
 use crate::aviso::sonar;
 use crate::uso::Uso;
-use crate::{carpeta, editor, escribir_voz, guardar, leer_voz, portapapeles, preparar, ventanas, Destino, Sesion};
+use crate::placa::{self, Noticia};
+use crate::{carpeta, editor, escribir_voz, guardar, leer_voz, logos, portapapeles, preparar, ventanas, Destino, Sesion};
 use anyhow::{Context, Result};
 use clipazo_nucleo::ajustes::{Ajustes, Edicion};
 use clipazo_nucleo::aviso::Aviso as Tono;
 use clipazo_nucleo::detector::{Automatico, Criterio, Momento, Perfil as Voz, Tipo};
 use clipazo_nucleo::juegos::{reconocer, Perfil, Reglas};
+use clipazo_nucleo::placa::Signo;
 use clipazo_nucleo::{a_segundos, de_segundos, teclas, SEGUNDO};
 use serde::Serialize;
 use std::collections::HashMap;
@@ -16,15 +18,16 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, UnregisterHotKey, HOT_KEY_MODIFIERS, MOD_NOREPEAT};
 use windows::Win32::UI::WindowsAndMessaging::{GetMessageW, IsWindow, SetTimer, MSG, WM_HOTKEY, WM_TIMER};
 
 const GUARDAR: i32 = 1;
 const MARCAR: i32 = 2;
-/// Barras que dibuja la cinta.
+/// Barras que caben en la cinta y unas pocas más, que la ventana usa para moverla sin saltos.
 const BARRAS: i64 = 160;
+const SOBRAN: i64 = 10;
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(tag = "tipo", content = "dato", rename_all = "lowercase")]
@@ -33,6 +36,8 @@ pub enum Evento {
     Fin(String),
     Clip { ruta: PathBuf, segundos: f64, bytes: u64, tardo_ms: u64, automatico: bool, copiado: bool },
     Edit(PathBuf),
+    /// Ya se conoce el logo de este juego.
+    Logo(String),
     Error(String),
 }
 
@@ -56,11 +61,18 @@ pub struct Estado {
     /// Cuánto conoce la voz del jugador, de 0 a 1. Nada si el micrófono está apagado.
     pub voz: Option<f32>,
     pub codificador: String,
+    /// Lo que de verdad se está grabando.
+    pub alto: u32,
+    pub fps: u32,
+    /// Segundos desde que empezó esta grabación.
+    pub desde: f64,
     pub ram_mb: f64,
     /// Segundos que ya hay en la cinta.
     pub cubre: f64,
     /// Volumen de 0 a 1, del más viejo al más nuevo.
     pub barras: Vec<f32>,
+    /// Cuánto va de la última barra, de 0 a 1.
+    pub fase: f32,
     pub perdidos: u64,
     /// Lo que gasta Clipazo ahora mismo, sin contar la ventana.
     pub cpu: f32,
@@ -79,7 +91,7 @@ type Cintas = Arc<Mutex<crate::sesion::Cintas>>;
 
 #[derive(Default)]
 struct Visible {
-    actual: Option<(Perfil, Cintas)>,
+    actual: Option<(Perfil, Cintas, Instant)>,
     aviso: Option<String>,
     memoria: u32,
     microfono: bool,
@@ -126,9 +138,9 @@ impl Servicio {
     pub fn estado(&self) -> Estado {
         let mut v = self.visible.lock().unwrap();
         let (cpu, ram_total_mb) = v.uso.medir();
-        let mut e = Estado { cpu, ram_total_mb, aviso: v.aviso.clone(), barras: vec![0.0; BARRAS as usize], ..Default::default() };
+        let mut e = Estado { cpu, ram_total_mb, aviso: v.aviso.clone(), barras: vec![0.0; (BARRAS + SOBRAN) as usize], ..Default::default() };
         e.voz = v.microfono.then(|| v.voz.lock().unwrap().conocida());
-        let Some((perfil, cintas)) = &v.actual else { return e };
+        let Some((perfil, cintas, inicio)) = &v.actual else { return e };
         let c = cintas.lock().unwrap();
         e.juego = Some(perfil.nombre.clone());
         e.exe = Some(perfil.exe.clone());
@@ -141,15 +153,18 @@ impl Servicio {
             .filter(|m| m.hace <= v.memoria as f64)
             .collect();
         e.codificador = c.codificador.clone();
+        (e.alto, e.fps, e.desde) = (c.alto, c.fps, inicio.elapsed().as_secs_f64());
         e.cubre = a_segundos(c.video.cubre());
         e.perdidos = c.perdidos;
         e.ram_mb = (c.video.bytes() + c.audio.iter().map(|a| a.bytes()).sum::<usize>()) as f64 / 1e6;
         // Barras ancladas al reloj: avanzan en pasos parejos en lugar de temblar.
         let paso = (v.memoria as i64 * SEGUNDO / BARRAS).max(1);
         let ultima = ahora / paso;
+        e.fase = (ahora % paso) as f32 / paso as f32;
+        let total = BARRAS + SOBRAN;
         for n in &c.niveles {
-            let i = BARRAS - 1 - (ultima - n.pts / paso);
-            if (0..BARRAS).contains(&i) {
+            let i = total - 1 - (ultima - n.pts / paso);
+            if (0..total).contains(&i) {
                 let alto = ((n.voz.max(n.juego) + 60.0) / 60.0).clamp(0.0, 1.0);
                 e.barras[i as usize] = e.barras[i as usize].max(alto);
             }
@@ -328,7 +343,7 @@ impl Vigia {
         // Solo lo que cambia la grabación obliga a empezar la cinta de nuevo.
         let esencial = |a: &Ajustes| {
             let c = &a.captura;
-            (c.encendida, c.memoria, c.alto, c.fps, c.mbps, c.microfono)
+            (c.encendida, c.memoria, c.alto, c.fps, c.mbps, c.microfono, c.grafica.clone())
         };
         let igual = esencial(&antes) == esencial(ahora);
         let ignorado = |p: &Partida| ahora.captura.ignorados.iter().any(|e| e.eq_ignore_ascii_case(&p.perfil.exe));
@@ -374,6 +389,9 @@ impl Vigia {
                 let c = &self.ajustes.captura;
                 let reglas = Reglas { agregados: &c.juegos, ignorados: &c.ignorados, detectar: c.detectar };
                 let p = reconocer(&ruta, &reglas, || ventanas::windows_dice_juego(&ruta), || ventanas::titulo_de(&ruta));
+                if let Some(p) = &p {
+                    self.conocer(p.nombre.clone(), ruta.clone());
+                }
                 self.vistos.insert(ruta, (self.vuelta, p.clone()));
                 p
             }
@@ -383,12 +401,35 @@ impl Vigia {
         }
     }
 
+    /// Saca el logo del juego en otro hilo. Solo pasa la primera vez que se juega.
+    fn conocer(&self, juego: String, ruta: String) {
+        let avisar = self.avisar.clone();
+        std::thread::spawn(move || {
+            ventanas::iniciar_com();
+            if logos::aprender(&juego, &ruta).unwrap_or(false) {
+                avisar(Evento::Logo(juego));
+            }
+        });
+    }
+
+    /// Lo que se verá sobre el juego, si el jugador lo quiere y está mirando.
+    fn letrero(&self) -> impl Fn(&str, String, Signo) + Send + 'static {
+        let (en_juego, acento) = (self.ajustes.en_juego, self.ajustes.apariencia.color());
+        let sobre = self.partida.as_ref().map(|p| (p.ventana.0 as isize, p.perfil.nombre.clone()));
+        move |titulo, detalle, signo| {
+            let Some((ventana, juego)) = sobre.clone().filter(|_| en_juego.aviso) else { return };
+            if placa::a_la_vista(ventana) {
+                placa::mostrar(Noticia { titulo: titulo.into(), detalle, juego, acento, signo }, en_juego.lugar, Some(ventana));
+            }
+        }
+    }
+
     fn empezar(&mut self, ventana: HWND, perfil: Perfil) {
         match Sesion::iniciar(Destino::Ventana(ventana.0 as isize), &self.ajustes, self.voz.clone(), self.tx.clone()) {
             Ok(sesion) => {
                 self.jugando.store(true, Ordering::Relaxed);
                 (self.avisar)(Evento::Grabando(perfil.nombre.clone()));
-                self.visible.lock().unwrap().actual = Some((perfil.clone(), sesion.cintas.clone()));
+                self.visible.lock().unwrap().actual = Some((perfil.clone(), sesion.cintas.clone(), Instant::now()));
                 let auto = Automatico::nuevo(
                     de_segundos(perfil.adelanto),
                     de_segundos(perfil.cola),
@@ -414,11 +455,13 @@ impl Vigia {
     }
 
     fn marcar(&mut self) {
+        let letrero = self.letrero();
         if let Some(p) = &mut self.partida {
             let m = Momento { pts: ventanas::ahora(), tipo: Tipo::Marca, fuerza: 1.0 };
             p.sesion.cintas.lock().unwrap().anotar_momento(m);
             p.auto.oir(m, &Criterio { voz: false, juego: false, sensibilidad: 0.0 });
             sonar(Tono::Marca, self.ajustes.sonido.aviso);
+            letrero("Momento marcado", p.perfil.nombre.clone(), Signo::Visto);
         }
     }
 
@@ -435,10 +478,14 @@ impl Vigia {
         let volumen = self.ajustes.sonido.aviso;
         let copiar = self.ajustes.compartir.copiar && !automatico;
         let editar = self.ajustes.edicion.activa && automatico;
+        let letrero = self.letrero();
         // Suena de inmediato: lo grabado ya está a salvo en la RAM. Si el disco falla, suena el error.
         sonar(if automatico { Tono::Automatico } else { Tono::Clip }, volumen);
         std::thread::spawn(move || match guardar(&cintas, &carpeta, &juego, tramo, automatico) {
             Ok(g) => {
+                // Recién aquí: el aviso confirma que el archivo ya existe.
+                let titulo = if automatico { "Jugada guardada" } else { "Clip guardado" };
+                letrero(titulo, format!("{:.0} s · {juego}", g.segundos), Signo::Visto);
                 let copiado = copiar && portapapeles::copiar_archivo(&g.ruta).is_ok();
                 avisar(Evento::Clip {
                     ruta: g.ruta.clone(),
@@ -454,6 +501,7 @@ impl Vigia {
             }
             Err(e) => {
                 sonar(Tono::Error, volumen);
+                letrero("No se guardó el clip", "Abre Clipazo para ver por qué".into(), Signo::Problema);
                 avisar(Evento::Error(format!("No se pudo guardar el clip: {e:#}")))
             }
         });

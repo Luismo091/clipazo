@@ -118,13 +118,13 @@ pub fn abiertos() -> Vec<(String, String)> {
 }
 
 /// Windows anota los programas que reconoce como juegos para su Modo de juego. Solo se lee.
-pub fn windows_dice_juego(ruta: &str) -> bool {
+pub fn juegos_de_windows() -> Vec<String> {
+    let mut lista = Vec::new();
     unsafe {
         let mut raiz = HKEY::default();
         if RegOpenKeyExW(HKEY_CURRENT_USER, w!("System\\GameConfigStore\\Children"), None, KEY_READ, &mut raiz).is_err() {
-            return false;
+            return lista;
         }
-        let mut hallado = false;
         for i in 0.. {
             let (mut nombre, mut n) = ([0u16; 256], 256u32);
             if RegEnumKeyExW(raiz, i, Some(PWSTR(nombre.as_mut_ptr())), &mut n, None, None, None, None).is_err() {
@@ -141,15 +141,18 @@ pub fn windows_dice_juego(ruta: &str) -> bool {
                 Some(texto.as_mut_ptr() as *mut _),
                 Some(&mut bytes),
             );
-            let n = (bytes as usize / 2).saturating_sub(1).min(texto.len());
-            if leyo.is_ok() && String::from_utf16_lossy(&texto[..n]).eq_ignore_ascii_case(ruta) {
-                hallado = true;
-                break;
+            if leyo.is_ok() {
+                let n = (bytes as usize / 2).saturating_sub(1).min(texto.len());
+                lista.push(String::from_utf16_lossy(&texto[..n]));
             }
         }
         let _ = RegCloseKey(raiz);
-        hallado
     }
+    lista
+}
+
+pub fn windows_dice_juego(ruta: &str) -> bool {
+    juegos_de_windows().iter().any(|j| j.eq_ignore_ascii_case(ruta))
 }
 
 /// El nombre que el programa declara en sus propiedades.

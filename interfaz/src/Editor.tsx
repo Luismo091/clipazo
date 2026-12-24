@@ -103,7 +103,8 @@ export function Editor({ clip: c, volver, editarClip, borrar, fallo, exportado, 
     if (!corre) return;
     let id = 0;
     const paso = () => {
-      const v = video.current!;
+      const v = video.current;
+      if (!v) return;
       if (v.currentTime >= fin) {
         v.pause();
         setPos(fin);

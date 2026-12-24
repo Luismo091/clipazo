@@ -1,18 +1,27 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { api } from './api';
 import { Cinta } from './Cinta';
 import { Acciones, type Que, type Tarea } from './Compartir';
+import { aparecer, useAcomodo } from './efectos';
 import { Fijar, Icono, Marca, Play } from './Iconos';
 import { iluminar } from './Luz';
 import { mejorMomento, miniatura, yaHecha } from './miniaturas';
 import { Onda } from './Onda';
-import type { Ajustes, Clip, Estado } from './tipos';
+import type { Ajustes, Clip, Estado, Logo } from './tipos';
 import { deTuVoz, hace, limitar, nombre, reloj } from './util';
 
+/** Tarjetas que se agregan cada vez que te acercas al final. */
+const TANDA = 24;
+
 interface Props {
+  /** Está detrás de otra vista: conserva su lugar y no se dibuja. */
+  oculta: boolean;
   clips?: Clip[];
   estado?: Estado;
   ajustes: Ajustes;
+  logos: Record<string, Logo>;
+  /** El clip que se está eliminando. */
+  seVa?: string;
   guardados: number;
   /** El último clip que se abrió: su tarjeta es la que se transforma en el editor. */
   abierto?: string;
@@ -26,7 +35,7 @@ interface Props {
   borrar: (c: Clip) => void;
 }
 
-function Tarjeta({ clip: c, primera, abierto, nueva, abrir, fijar, ...p }: Pick<Props, 'tarea' | 'compartir' | 'mostrar' | 'borrar'> & { clip: Clip; primera: boolean; abierto: boolean; nueva: boolean; abrir: () => void; fijar: () => void }) {
+function Tarjeta({ clip: c, logo, primera, abierto, nueva, seVa, abrir, fijar, ...p }: Pick<Props, 'tarea' | 'compartir' | 'mostrar' | 'borrar'> & { clip: Clip; logo?: Logo; seVa: boolean; primera: boolean; abierto: boolean; nueva: boolean; abrir: () => void; fijar: () => void }) {
   const raiz = useRef<HTMLElement>(null);
   const imagen = useRef<HTMLImageElement>(null);
   const video = useRef<HTMLVideoElement>(null);
@@ -84,11 +93,11 @@ function Tarjeta({ clip: c, primera, abierto, nueva, abrir, fijar, ...p }: Pick<
   const t = deTuVoz(c).map((m) => m.t);
   const jugada = t.length ? { left: pc(Math.min(...t) - 3), right: `calc(100% - ${pc(Math.max(...t) + 3)})` } : undefined;
   return (
-    <article ref={raiz} class={`carta ${nueva ? 'nueva' : ''}`} style={{ viewTransitionName: abierto ? 'clip' : undefined }} onPointerEnter={entrar} onPointerLeave={salir}>
-      {src && <img ref={imagen} src={src} alt="" loading={primera ? 'eager' : 'lazy'} decoding="async" onLoad={(e) => primera && iluminar(e.currentTarget)} />}
+    <article ref={raiz} data-ruta={c.ruta} class={`carta ${nueva ? 'nueva' : ''} ${seVa ? 'se-va' : ''}`} style={{ viewTransitionName: abierto ? 'clip' : undefined, '--jc': logo?.color }} onPointerEnter={entrar} onPointerLeave={salir}>
+      {src && <img ref={imagen} src={src} alt="" loading={primera ? 'eager' : 'lazy'} decoding="async" onLoad={(e) => { aparecer(e.currentTarget); if (primera) iluminar(e.currentTarget); }} />}
       {mira && <video ref={video} class={corre ? 'corre' : ''} src={api.video(c.ruta)} muted loop preload="auto" tabIndex={-1} onPlaying={() => setCorre(true)} />}
       <button class="abrir" aria-label={`Editar ${nombre(c)}`} onClick={() => { salir(); abrir(); }}>
-        <span class="meta">{c.juego}<i />{hace(c.fecha)}{c.automatico && <><i />Automático</>}</span>
+        <span class="meta">{logo && <img src={logo.imagen} alt="" />}{c.juego}<i />{hace(c.fecha)}{c.automatico && <><i />Automático</>}</span>
         <strong class="corta">{nombre(c)}</strong>
         <span class="base"><span class="dura">{reloj(c.segundos)}</span><span class="ver"><Play /></span></span>
         <span class={`recorrido ${c.onda ? 'suena' : ''}`}>
@@ -107,20 +116,58 @@ function Tarjeta({ clip: c, primera, abierto, nueva, abrir, fijar, ...p }: Pick<
 export function Biblioteca(p: Props) {
   const [filtro, setFiltro] = useState('');
   const [busca, setBusca] = useState('');
+  const [tope, setTope] = useState(TANDA);
+  const final = useRef<HTMLElement>(null);
   const conocidas = useRef<Set<string>>(undefined);
   const clips = p.clips ?? [];
   const juegos = [...new Set(clips.map((c) => c.juego))].sort();
   const q = busca.trim().toLowerCase();
-  const ver = clips.filter((c) => (!filtro || (filtro === '*' ? c.fijado : c.juego === filtro)) && `${nombre(c)} ${c.juego}`.toLowerCase().includes(q));
+  const todos = clips.filter((c) => (!filtro || (filtro === '*' ? c.fijado : c.juego === filtro)) && `${nombre(c)} ${c.juego}`.toLowerCase().includes(q));
+  const ver = todos.slice(0, tope);
   const antes = conocidas.current;
   useEffect(() => {
     if (p.clips) conocidas.current = new Set(p.clips.map((c) => c.ruta));
   }, [p.clips]);
-  const boton = (id: string, texto: string) => <button key={id} class="borde pildora" aria-pressed={filtro === id} onClick={() => setFiltro(id)}>{texto}</button>;
+  useEffect(() => {
+    const o = new IntersectionObserver(([e]) => e.isIntersecting && setTope((n) => n + TANDA), { root: final.current!.closest('main'), rootMargin: '900px' });
+    if (todos.length > tope) o.observe(final.current!);
+    return () => o.disconnect();
+  }, [todos.length > tope, tope]);
+  const elegir = (id: string) => {
+    setFiltro(id);
+    setTope(TANDA);
+  };
+  const boton = (id: string, texto: string) => <button key={id} class="borde pildora" aria-pressed={filtro === id} onClick={() => elegir(id)}>{p.logos[id] && <img src={p.logos[id].imagen} alt="" />}{texto}</button>;
+
+  const rejilla = useRef<HTMLDivElement>(null);
+  useAcomodo(rejilla, ver.map((c) => c.ruta).join('|'));
+  // El estado del motor cambia cada segundo; las tarjetas solo se revisan si cambió algo suyo.
+  const vivo = useRef(p);
+  vivo.current = p;
+  const tarjetas = useMemo(
+    () => ver.map((c, i) => (
+      <Tarjeta
+        key={c.ruta}
+        clip={c}
+        logo={p.logos[c.juego]}
+        primera={i === 0}
+        abierto={c.ruta === p.abierto}
+        nueva={!!antes && !antes.has(c.ruta)}
+        seVa={c.ruta === p.seVa}
+        abrir={() => vivo.current.abrir(c)}
+        fijar={() => vivo.current.editarClip(c.ruta, { fijado: !c.fijado })}
+        tarea={p.tarea}
+        compartir={(x, que) => vivo.current.compartir(x, que)}
+        mostrar={(x) => vivo.current.mostrar(x)}
+        borrar={(x) => vivo.current.borrar(x)}
+      />
+    )),
+    [p.clips, filtro, q, tope, p.logos, p.abierto, p.seVa, p.tarea],
+  );
 
   return (
-    <main class="biblioteca">
-      <Cinta estado={p.estado} ajustes={p.ajustes} guardados={p.guardados} cambiar={p.cambiar} guardar={p.guardar} />
+    <main class="biblioteca" hidden={p.oculta}>
+      <Cinta estado={p.estado} ajustes={p.ajustes} logo={p.logos[p.estado?.juego ?? '']} guardados={p.guardados} cambiar={p.cambiar} guardar={p.guardar} />
       <div class="fila filtros">
         <h1>Tus clips</h1>
         {boton('', 'Todos')}
@@ -133,11 +180,8 @@ export function Biblioteca(p: Props) {
           {clips.length ? 'Ningún clip coincide. Cambia el filtro o la búsqueda.' : `Aquí van a aparecer tus clips. Abre VALORANT, Fortnite u otro juego y presiona ${p.ajustes.atajos.guardar} cuando pase algo bueno.`}
         </p>
       )}
-      <div class="rejilla">
-        {ver.map((c, i) => (
-          <Tarjeta key={c.ruta} clip={c} primera={i === 0} abierto={c.ruta === p.abierto} nueva={!!antes && !antes.has(c.ruta)} abrir={() => p.abrir(c)} fijar={() => p.editarClip(c.ruta, { fijado: !c.fijado })} tarea={p.tarea} compartir={p.compartir} mostrar={p.mostrar} borrar={p.borrar} />
-        ))}
-      </div>
+      <div class="rejilla" ref={rejilla}>{tarjetas}</div>
+      <i ref={final} />
     </main>
   );
 }

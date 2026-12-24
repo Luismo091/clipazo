@@ -29,6 +29,8 @@ export interface Ajustes {
     alto: number;
     fps: number;
     mbps: number;
+    /** `auto`, `procesador` o el nombre de una gráfica. */
+    grafica: string;
     microfono: boolean;
     carpeta: string;
     detectar: boolean;
@@ -47,6 +49,8 @@ export interface Ajustes {
   };
   /** Volumen del aviso al guardar: 0 lo apaga. */
   sonido: { aviso: number };
+  /** El aviso que sale sobre el juego. */
+  en_juego: { aviso: boolean; lugar: 'izquierda' | 'centro' | 'derecha' };
   compartir: { copiar: boolean; discord_mb: number };
   apariencia: { tema: string; acento: string };
 }
@@ -58,10 +62,17 @@ export interface Estado {
   momentos: { id: number; hace: number; tipo: TipoMomento; fuerza: number }[];
   /** Cuánto conoce tu voz, de 0 a 1. Nada con el micrófono apagado. */
   voz: number | null;
+  /** Quién comprime el video. */
   codificador: string;
+  alto: number;
+  fps: number;
+  /** Segundos desde que empezó a grabar. */
+  desde: number;
   ram_mb: number;
   cubre: number;
   barras: number[];
+  /** Cuánto va de la última barra, de 0 a 1. */
+  fase: number;
   perdidos: number;
   /** Lo que gasta el motor ahora: porcentaje del procesador y megabytes. */
   cpu: number;
@@ -80,8 +91,28 @@ export interface Pedido {
 }
 
 export type Evento =
-  | { tipo: 'grabando' | 'fin' | 'edit' | 'error'; dato: string }
+  | { tipo: 'grabando' | 'fin' | 'edit' | 'logo' | 'error'; dato: string }
   | { tipo: 'clip'; dato: { ruta: string; segundos: number; bytes: number; tardo_ms: number; automatico: boolean; copiado: boolean } };
+
+export interface Logo {
+  imagen: string;
+  /** Su color más vivo. Nada si es blanco, negro o gris. */
+  color?: string;
+}
+
+export interface Grafica {
+  id: string;
+  nombre: string;
+  /** Es la que dibuja la pantalla. */
+  pantalla: boolean;
+}
+
+export interface Medida {
+  id: string;
+  /** Cuadros por segundo a toda marcha. Cero si no pudo. */
+  fps: number;
+  error: string | null;
+}
 
 export interface Programa {
   exe: string;
@@ -106,6 +137,12 @@ export interface Api {
   abrirCarpeta(): Promise<void>;
   mostrarArchivo(ruta: string): Promise<void>;
   probarAviso(volumen: number): Promise<void>;
+  probarEnJuego(juego: string): Promise<void>;
+  logos(juegos: string[]): Promise<Record<string, Logo>>;
+  graficas(): Promise<Grafica[]>;
+  compararGraficas(): Promise<Medida[]>;
+  /** La interfaz ya tiene algo que mostrar. */
+  lista(): void;
   ponerMiniatura(ruta: string, jpeg: Uint8Array): Promise<void>;
   video(ruta: string): string;
   imagen(ruta: string): string;

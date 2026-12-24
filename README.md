@@ -16,9 +16,13 @@ minutos ya comprimidos en la RAM y, cuando algo bueno pasa, los guarda sin recod
 - **Edits automáticos (opcional):** corta el tiempo muerto, pone cámara lenta en la mejor jugada,
   acerca la imagen en cada reacción y baja el juego cuando hablas.
 - **Sonido en tres pistas:** mezcla, equipo y micrófono. Funciona con audífonos 7.1 y no graba los avisos de Clipazo.
-- **Aviso propio al guardar:** un golpe grave y dos notas, con volumen ajustable.
+- **Aviso dentro del juego:** un letrero arriba confirma que el clip ya está en el disco, con el logo y el color del juego.
+  Solo existe esos dos segundos, no recibe clics y no sale en tus clips. También suena un golpe grave y dos notas.
+- **Eliges quién comprime:** cualquiera de tus gráficas o el procesador, en Ajustes, Avanzado. En automático usa la que
+  dibuja tu pantalla y pasa a otra si no alcanza.
 
-No se engancha al juego ni lee su memoria: usa la captura de pantalla propia de Windows.
+No se engancha al juego ni lee su memoria: usa la captura de pantalla propia de Windows, y el aviso es una ventana
+normal encima. Por eso no puede verse si el juego está en pantalla completa exclusiva.
 
 ## Uso
 
@@ -42,8 +46,15 @@ Medido a 1080p, 120 fps y 30 Mbps con una cinta de 2 minutos, en un portátil co
 | Ventana tapada por el juego | 0 % de procesador |
 | Ventana cerrada, sin grabar | menos de 10 MB |
 
-Usa el codificador de la tarjeta que dibuja la pantalla. La AMD integrada de ese portátil llega a unos
-165 fps a 1080p; si pides más de lo que tu tarjeta alcanza, Clipazo avisa.
+Lo que comprime cada opción de ese portátil a 1080p, y lo que gasta el motor capturando la pantalla a 120 fps:
+
+| | Llega a | Procesador |
+|---|---|---|
+| NVIDIA RTX 4050 | 578 fps | 0,3 % |
+| AMD Radeon integrada | 164 fps | 0,5 % |
+| Procesador | 313 fps | 12,6 % |
+
+Ajustes, Avanzado, Comparar hace esta medición en tu equipo. Cada aviso dentro del juego cuesta unos 30 ms de un solo núcleo.
 
 `clipazo-consola medir` hace la misma medición en tu equipo sin guardar nada. La duración de la cinta
 y los Mbps deciden casi toda la RAM.
@@ -79,6 +90,8 @@ La lista completa está en [`creditos.json`](interfaz/src/creditos.json) y los t
 [`licencias.txt`](interfaz/src/licencias.txt); en la aplicación aparecen en Ajustes, Créditos.
 `node herramientas/creditos.mjs` los vuelve a generar cuando cambian las dependencias.
 
+El logo de cada juego se lee del juego instalado y queda en `%APPDATA%\Clipazo\juegos`: el repositorio no trae ninguno.
+
 FFmpeg es un programa aparte que instala cada persona: Clipazo no lo incluye.
 
 Clipazo no está afiliado a Riot Games, Epic Games, Discord ni a ningún otro juego o servicio que menciona.
@@ -87,7 +100,7 @@ Sus nombres y marcas son de sus dueños.
 ## Lo que sigue
 
 - [ ] Probar con Fortnite
-- [ ] Aviso y panel rápido dentro del juego
+- [ ] Panel rápido dentro del juego
 - [ ] Separar el chat de voz del sonido del juego
 - [ ] Detectar bajas en la imagen, además de la voz
 - [ ] Límite de espacio en disco y clips fijados

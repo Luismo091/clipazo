@@ -49,6 +49,10 @@ for (const nombre of Object.keys(dependencies)) {
   const sitio = typeof p.repository === 'string' ? p.repository : (p.repository?.url ?? p.homepage);
   lista.push({ nombre, version: p.version, licencia: p.license, sitio: sitio.replace(/^git\+|\.git$/g, ''), autores: '', textos: existsSync(carpeta) ? textos(carpeta) : [] });
 }
+// motor/src/nvidia.rs describe en Rust las estructuras de esta cabecera.
+lista.push({
+  nombre: 'nvEncodeAPI.h', version: '13.1', licencia: 'MIT', sitio: 'https://developer.nvidia.com/video-codec-sdk', autores: '2010-2026 NVIDIA Corporation', textos: [],
+});
 lista.sort((a, b) => a.nombre.localeCompare(b.nombre) || a.version.localeCompare(b.version));
 
 // Unos pocos paquetes no traen el texto: se toma el de su mismo repositorio, el de otro con la

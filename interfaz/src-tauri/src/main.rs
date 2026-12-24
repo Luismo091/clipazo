@@ -3,12 +3,17 @@
 
 use clipazo_motor::aviso::sonar;
 use clipazo_motor::servicio::{Estado, Servicio};
-use clipazo_motor::{carpeta, editor, escribir_ajustes, leer_ajustes, leer_voz, portapapeles, preservar_ajustes, ventanas};
+use clipazo_motor::placa::{self, Noticia};
+use clipazo_motor::{
+    carpeta, editor, escribir_ajustes, leer_ajustes, leer_voz, logos, portapapeles, preservar_ajustes, tarjetas, ventanas,
+};
 use clipazo_nucleo::ajustes::Ajustes;
 use clipazo_nucleo::aviso::Aviso;
 use clipazo_nucleo::biblioteca::{self, Clip, Ficha};
 use clipazo_nucleo::exportar::Pedido;
 use clipazo_nucleo::juegos::{ejecutable, reconocer, Reglas};
+use clipazo_nucleo::placa::Signo;
+use base64::Engine;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -172,6 +177,64 @@ fn probar_aviso(volumen: f32) {
     sonar(Aviso::Clip, volumen);
 }
 
+/// Muestra en la pantalla principal el aviso que sale sobre el juego.
+#[tauri::command]
+fn probar_en_juego(app: State<Aplicacion>, juego: String) {
+    let a = app.ajustes.lock().unwrap().clone();
+    let detalle = format!("{} s · {juego}", a.captura.clip);
+    let n = Noticia { titulo: "Clip guardado".into(), detalle, juego, acento: a.apariencia.color(), signo: Signo::Visto };
+    placa::mostrar(n, a.en_juego.lugar, None);
+}
+
+#[derive(Serialize)]
+struct Logo {
+    juego: String,
+    imagen: String,
+    color: Option<[u8; 3]>,
+}
+
+/// Los logos que se encontraron en los juegos instalados.
+#[tauri::command(async)]
+fn ver_logos(juegos: Vec<String>) -> Vec<Logo> {
+    let faltan: Vec<_> = juegos.iter().filter(|j| logos::leer(j).is_none()).cloned().collect();
+    logos::buscar(&faltan);
+    juegos
+        .into_iter()
+        .filter_map(|juego| {
+            let l = logos::leer(&juego)?;
+            let imagen = format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(&l.png));
+            Some(Logo { juego, imagen, color: l.color })
+        })
+        .collect()
+}
+
+/// Lo que puede comprimir el video en este equipo.
+#[tauri::command(async)]
+fn graficas() -> Vec<tarjetas::Opcion> {
+    tarjetas::opciones()
+}
+
+/// Mide cuánto rinde cada una. Las pone a trabajar a fondo, así que no se hace mientras se graba.
+#[tauri::command(async)]
+fn comparar_graficas(app: State<Aplicacion>) -> R<Vec<tarjetas::Medida>> {
+    if app.motor.estado().juego.is_some() {
+        return Err("Cierra el juego para comparar: la prueba usa toda la gráfica unos segundos".into());
+    }
+    let c = app.ajustes.lock().unwrap().captura.clone();
+    clipazo_motor::preparar().map_err(texto)?;
+    let (alto, _) = ventanas::pantalla();
+    tarjetas::comparar(&c, (alto * 16 / 9, alto)).map_err(texto)
+}
+
+/// La interfaz ya tiene algo dibujado: recién ahora se muestra.
+#[tauri::command]
+fn lista(ventana: tauri::WebviewWindow) {
+    if !ventana.is_visible().unwrap_or(true) {
+        let _ = ventana.show();
+        let _ = ventana.set_focus();
+    }
+}
+
 /// Abre el Explorador con el archivo seleccionado.
 #[tauri::command(async)]
 fn mostrar_archivo(app: State<Aplicacion>, ruta: PathBuf) -> R<()> {
@@ -222,14 +285,21 @@ fn mostrar(app: &AppHandle) {
             .decorations(false)
             .shadow(true)
             .background_color(tauri::window::Color(6, 8, 12, 255))
+            // Aparece cuando la interfaz avisa que ya está dibujada.
+            .visible(false)
             .build()
             .and_then(|v| v.with_webview(move |w| {
                 if let Err(e) = unsafe { compartir(&w, &clips) } {
                     eprintln!("La ventana no podrá mostrar los videos: {e}");
                 }
             }));
-        if let Err(e) = r {
-            eprintln!("No se pudo abrir la ventana: {e}");
+        match r {
+            // Si la interfaz no responde, mejor una ventana a medias que ninguna.
+            Ok(()) => {
+                std::thread::sleep(std::time::Duration::from_millis(2500));
+                app.get_webview_window(VENTANA).into_iter().for_each(lista);
+            }
+            Err(e) => eprintln!("No se pudo abrir la ventana: {e}"),
         }
     });
 }
@@ -274,6 +344,11 @@ fn main() {
             abrir_carpeta,
             poner_miniatura,
             probar_aviso,
+            probar_en_juego,
+            ver_logos,
+            graficas,
+            comparar_graficas,
+            lista,
             mostrar_archivo
         ])
         .on_window_event(|v, e| {

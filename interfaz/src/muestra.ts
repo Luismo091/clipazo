@@ -1,5 +1,5 @@
 // Motor simulado para ver la interfaz en un navegador. No entra en la aplicación final.
-import type { Ajustes, Api, Clip, Evento } from './tipos';
+import type { Ajustes, Api, Clip, Evento, Logo } from './tipos';
 
 const hora = 3_600_000;
 const clip = (n: number, juego: string, titulo: string, hace: number, segundos: number, mas: Partial<Clip> = {}): Clip => ({
@@ -40,16 +40,25 @@ let clips: Clip[] = [
   clip(3, 'Fortnite', 'Edit', 26, 14, { pistas: 1, ancho: 1080, alto: 1920 }),
   clip(4, 'VALORANT', 'Cuatro bajas en B con un título bastante largo para probar', 27, 30, { automatico: true }),
 ];
+// Para ver cómo se mueve con una biblioteca grande: ?muchos
+if (location.search.includes('muchos')) clips.push(...Array.from({ length: 240 }, (_, i) => clip(100 + i, i % 3 ? 'VALORANT' : 'Fortnite', `Jugada ${i + 1}`, 30 + i * 2, 30, { onda: onda(i, [0.4]) })));
 const tirados = new Map<string, Clip>();
 let ajustes: Ajustes = {
-  captura: { encendida: true, memoria: 120, clip: 30, alto: 1080, fps: 60, mbps: 20, microfono: true, carpeta: '', detectar: true, juegos: [], ignorados: [] },
+  captura: { encendida: true, memoria: 120, clip: 30, alto: 1080, fps: 60, mbps: 20, grafica: 'auto', microfono: true, carpeta: '', detectar: true, juegos: [], ignorados: [] },
   atajos: { guardar: 'F8', marcar: 'F7' },
   automatico: { activo: true, voz: true, juego: false, sensibilidad: 0.5 },
   edicion: { activa: false, formato: 'completo', camara_lenta: true, acercar: true, bajar_juego: true, intensidad: 0.6 },
   sonido: { aviso: 0.7 },
+  en_juego: { aviso: true, lugar: 'centro' },
   compartir: { copiar: false, discord_mb: 20 },
   apariencia: { tema: 'negro', acento: 'brasa' },
 };
+/** Dibujos propios: los logos de verdad salen de los juegos instalados. */
+const logo = (letra: string, fondo: string): Logo => ({
+  imagen: `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" fill="${fondo}"/><text x="32" y="46" text-anchor="middle" font-family="sans-serif" font-weight="800" font-size="40" fill="#fff">${letra}</text></svg>`)}`,
+  color: fondo,
+});
+const LOGOS: Record<string, Logo> = { VALORANT: logo('V', '#ec4857'), Fortnite: logo('F', '#55bfed') };
 const nacio = Date.now() - 12_000;
 const oyentes = new Set<(e: Evento) => void>();
 const avisar = (e: Evento) => oyentes.forEach((f) => f(e));
@@ -58,9 +67,10 @@ const buscar = (ruta: string) => clips.find((c) => c.ruta === ruta)!;
 const jugando = () => ajustes.captura.encendida && !location.search.includes('sinjuego');
 
 export const muestra: Api = {
-  inicio: async () => ({ ajustes: structuredClone(ajustes), carpeta: 'C:\\Videos\\Clipazo', aviso: null, version: '0.2.0', pantalla: [1440, 165] }),
+  inicio: async () => ({ ajustes: structuredClone(ajustes), carpeta: 'C:\\Videos\\Clipazo', aviso: null, version: '0.3.0', pantalla: [1440, 165] }),
   estado: async () => {
-    const paso = Math.floor((Date.now() / 1000 / ajustes.captura.memoria) * 160);
+    const avance = (Date.now() / 1000 / ajustes.captura.memoria) * 160;
+    const paso = Math.floor(avance);
     const barra = (_: unknown, i: number) => {
       const x = Math.abs(Math.sin((i + paso) * 12.9898) * 43758.5453) % 1;
       return 0.15 + x * 0.3 + Math.max(0, Math.sin((i + paso) * 0.11)) * 0.5;
@@ -74,10 +84,14 @@ export const muestra: Api = {
             .map(([d, tipo, fuerza]) => ({ id: d, tipo, fuerza, hace: ((Date.now() - nacio) / 1000 + d) % 120 }))
             .filter((m) => m.hace < ajustes.captura.memoria)
         : [],
-      codificador: 'NVIDIA H.264',
+      codificador: jugando() ? 'NVIDIA GeForce RTX 4050 Laptop GPU' : '',
+      alto: jugando() ? 1080 : 0,
+      fps: ajustes.captura.fps,
+      desde: jugando() ? (Date.now() - nacio) / 1000 : 0,
+      fase: avance % 1,
       ram_mb: jugando() ? 306 : 0,
       cubre: jugando() ? ajustes.captura.memoria : 0,
-      barras: Array.from({ length: 160 }, jugando() ? barra : () => 0),
+      barras: Array.from({ length: 170 }, jugando() ? barra : () => 0),
       perdidos: 0,
       cpu: jugando() ? 0.4 : 0,
       ram_total_mb: jugando() ? 470 : 9,
@@ -126,6 +140,22 @@ export const muestra: Api = {
   abrirCarpeta: async () => {},
   mostrarArchivo: async () => {},
   probarAviso: async () => {},
+  probarEnJuego: async () => {},
+  logos: async (juegos) => Object.fromEntries(juegos.filter((j) => LOGOS[j]).map((j) => [j, LOGOS[j]])),
+  graficas: async () => [
+    { id: 'NVIDIA GeForce RTX 4050 Laptop GPU', nombre: 'NVIDIA GeForce RTX 4050 Laptop GPU', pantalla: true },
+    { id: 'AMD Radeon(TM) Graphics', nombre: 'AMD Radeon(TM) Graphics', pantalla: false },
+    { id: 'procesador', nombre: 'Procesador', pantalla: false },
+  ],
+  compararGraficas: async () => {
+    await espera(1500);
+    return [
+      { id: 'NVIDIA GeForce RTX 4050 Laptop GPU', fps: 578, error: null },
+      { id: 'AMD Radeon(TM) Graphics', fps: 164, error: null },
+      { id: 'procesador', fps: 0, error: 'no admite 240 fps' },
+    ];
+  },
+  lista: () => {},
   ponerMiniatura: async () => {},
   imagen: () => '',
   ventana: () => {},

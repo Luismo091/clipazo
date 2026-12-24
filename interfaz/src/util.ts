@@ -6,6 +6,10 @@ export const fino = (s: number) => {
   const d = Math.round(s * 10);
   return `${reloj(Math.floor(d / 10))},${d % 10}`;
 };
+/** Cuánto lleva algo: 4:07 o 1:02:33. */
+export const duracion = (s: number) => (s < 3600 ? reloj(s) : `${Math.floor(s / 3600)}:${reloj(s % 3600).padStart(5, '0')}`);
+/** El nombre de una gráfica sin lo que sobra. */
+export const corto = (g: string) => g.replace(/\((TM|R)\)|NVIDIA GeForce|Laptop GPU|Graphics|^Intel\b/g, '').replace(/\s+/g, ' ').trim() || g;
 export const peso = (mb: number) => (mb >= 1000 ? `${num(mb / 1000, 1)} GB` : `${num(mb, mb < 10 ? 1 : 0)} MB`);
 export const tiempo = (s: number) => (s < 60 ? `${s} s` : `${s % 60 ? reloj(s) : s / 60} min`);
 export const limitar = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
