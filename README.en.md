@@ -31,9 +31,15 @@ A lightweight game clip recorder for Windows, written in Rust.
 
 It does not hook into the game or read its memory; it uses the screen capture built into Windows.
 
+## Download
+
+**[Download Clipazo for Windows](https://github.com/Luismo091/clipazo/releases/latest/download/clipazo.exe)**
+
+There is nothing to install: open `clipazo.exe` and play. The program is not signed, so Windows may show "Windows protected your PC"; to open it, choose "More info" and then "Run anyway".
+
 ## Build
 
-There is no ready-made download yet. You need Windows, [Rust](https://rustup.rs), [Node](https://nodejs.org), [pnpm](https://pnpm.io) and the Visual Studio C++ build tools.
+You need Windows, [Rust](https://rustup.rs), [Node](https://nodejs.org), [pnpm](https://pnpm.io) and the Visual Studio C++ build tools.
 
 ```powershell
 git clone https://github.com/Luismo091/clipazo.git

@@ -2,12 +2,6 @@
 
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
-## Sin publicar
-
-### Agregado
-- Imágenes, guía para colaborar y plantillas en el repositorio.
-- Licencia MIT.
-
 ## 0.4.0 (2026-12-24)
 
 ### Agregado
@@ -17,6 +11,9 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 - Marca de agua opcional.
 - Panel de rendimiento y `clipazo-consola banco`.
 - El icono de la bandeja indica cuándo se está grabando.
+- Descarga lista en GitHub.
+- Imágenes, guía para colaborar y plantillas en el repositorio.
+- Licencia MIT.
 
 ### Cambiado
 - Menos memoria al grabar, y menos peso cuando la imagen está quieta.

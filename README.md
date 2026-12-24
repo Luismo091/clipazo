@@ -87,7 +87,10 @@ Un letrero confirma que el clip ya está en el disco. Dura dos segundos, no reci
 
 ## Empezar
 
-Todavía no hay una descarga lista: por ahora se [compila](#compilar). Después, abre `clipazo.exe` y juega.
+**[Descargar Clipazo para Windows](https://github.com/Luismo091/clipazo/releases/latest/download/clipazo.exe)** · [Novedades de cada versión](https://github.com/Luismo091/clipazo/releases)
+
+No se instala: abre `clipazo.exe` y juega. El programa no está firmado, así que Windows puede mostrar "Windows protegió su PC";
+para abrirlo, elige "Más información" y "Ejecutar de todas formas". Si prefieres, también puedes [compilarlo](#compilar).
 
 | Tecla | Qué hace |
 |---|---|
