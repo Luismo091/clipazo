@@ -57,7 +57,7 @@ impl Plan {
     }
 
     /// Pasa un segundo del clip original al video editado.
-    fn salida(&self, t: f64) -> Option<f64> {
+    pub fn salida(&self, t: f64) -> Option<f64> {
         let mut antes = 0.0;
         for x in &self.tramos {
             if t >= x.ini && t < x.fin {

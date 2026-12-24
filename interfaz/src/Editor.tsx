@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { api } from './api';
+import { BotonCompartir, type Que, type Tarea } from './Compartir';
 import { Rango } from './Controles';
 import { Fijar, Icono, Marca, MOMENTO, Play, Visto } from './Iconos';
 import { seguir } from './Luz';
 import { yaHecha } from './miniaturas';
+import { Onda } from './Onda';
 import type { Clip, Formato } from './tipos';
-import { fino, hace, limitar, mbPorSegundo, nombre, num, peso, reloj } from './util';
+import { deTuVoz, fino, hace, limitar, mbPorSegundo, nombre, num, peso, reloj } from './util';
 
 interface Props {
   clip: Clip;
@@ -15,10 +17,13 @@ interface Props {
   fallo: (e: unknown) => void;
   exportado: (ruta: string) => void;
   abrirEdit: (ruta: string) => Promise<void>;
+  limite: number;
+  tarea?: Tarea;
+  compartir: (c: Clip, que: Que) => void;
+  analizado: (ruta: string, datos: Pick<Clip, 'momentos' | 'onda'>) => void;
 }
 
 const FORMAS: [Formato, string, string][] = [['completo', 'Completo', '16 / 9'], ['vertical', 'Vertical', '9 / 16'], ['cuadrado', 'Cuadrado', '1 / 1']];
-const DISCORD_MB = 10;
 
 /** Dibuja ocho cuadros del clip con un solo video oculto. */
 function Tira({ clip }: { clip: Clip }) {
@@ -56,7 +61,7 @@ function Tira({ clip }: { clip: Clip }) {
   return <canvas ref={ref} width={1200} height={96} aria-hidden="true" />;
 }
 
-export function Editor({ clip: c, volver, editarClip, borrar, fallo, exportado, abrirEdit }: Props) {
+export function Editor({ clip: c, volver, editarClip, borrar, fallo, exportado, abrirEdit, limite, tarea, compartir, analizado }: Props) {
   const seg = c.segundos;
   const video = useRef<HTMLVideoElement>(null);
   const [titulo, setTitulo] = useState(c.titulo);
@@ -71,6 +76,14 @@ export function Editor({ clip: c, volver, editarClip, borrar, fallo, exportado, 
   const [liviano, setLiviano] = useState(false);
   const [ocupado, setOcupado] = useState<'exportar' | 'edit'>();
   const [listo, setListo] = useState(false);
+  const [busca, setBusca] = useState(false);
+
+  // Los clips anteriores a la línea de sonido la reciben la primera vez que se abren.
+  useEffect(() => {
+    if (c.onda || c.pistas < 3) return;
+    setBusca(true);
+    api.analizar(c.ruta).then((d) => analizado(c.ruta, d)).catch(() => {}).finally(() => setBusca(false));
+  }, []);
 
   // Cualquier cambio invalida el "listo" anterior.
   useEffect(() => setListo(false), [ini, fin, formato, texto, equipo, micro, liviano]);
@@ -115,7 +128,7 @@ export function Editor({ clip: c, volver, editarClip, borrar, fallo, exportado, 
     v.play().catch(fallo);
   };
   const recortar = () => {
-    const t = c.momentos.map((m) => m.t);
+    const t = deTuVoz(c).map((m) => m.t);
     const a = Math.max(0, Math.min(...t) - 3);
     setIni(a);
     setFin(Math.min(seg, Math.max(...t) + 3));
@@ -138,7 +151,7 @@ export function Editor({ clip: c, volver, editarClip, borrar, fallo, exportado, 
   };
   const exportar = () =>
     trabajar('exportar', async () => {
-      const salida = await api.exportar(c.ruta, { ini, fin, formato, texto, equipo: vol(equipo), microfono: vol(micro), max_mb: liviano ? DISCORD_MB : null });
+      const salida = await api.exportar(c.ruta, { ini, fin, formato, texto, equipo: vol(equipo), microfono: vol(micro), max_mb: liviano ? limite : null });
       setListo(true);
       exportado(salida);
     });
@@ -207,7 +220,7 @@ export function Editor({ clip: c, volver, editarClip, borrar, fallo, exportado, 
               <button class="play" aria-label={corre ? 'Pausar' : 'Reproducir'} title="Espacio" onClick={reproducir}><Play corre={corre} /></button>
               <button class="borde" aria-label="Avanzar 5 segundos" title="Flecha derecha" onClick={() => saltar(pos + 5)}>+5 s</button>
             </div>
-            <div>{c.momentos.length > 0 && <button class="borde" onClick={recortar}><Icono de="tijera" lado={18} />Recortar a la jugada</button>}</div>
+            <div>{c.momentos.length > 0 && <button class="borde" onClick={recortar}><Icono de="tijera" lado={18} />Recortar jugada</button>}</div>
           </div>
           <div class="pista">
             <div class="regla">
@@ -216,9 +229,15 @@ export function Editor({ clip: c, volver, editarClip, borrar, fallo, exportado, 
             </div>
             {c.momentos.length > 0 && (
               <div class="marcas">
-                {c.momentos.map((m, i) => <button key={i} style={{ left: pc(m.t) }} title={MOMENTO[m.tipo][0]} aria-label={`${MOMENTO[m.tipo][0]} en ${reloj(m.t)}`} onClick={() => saltar(m.t)}><Marca tipo={m.tipo} /></button>)}
+                {c.momentos.map((m, i) => <button key={i} style={{ left: pc(m.t) }} class={`m-${m.tipo}`} title={`${MOMENTO[m.tipo][0]}, ${reloj(m.t)}`} aria-label={`${MOMENTO[m.tipo][0]} en ${reloj(m.t)}`} onClick={() => saltar(Math.max(0, m.t - 1))}><Marca tipo={m.tipo} /></button>)}
               </div>
             )}
+            {c.onda ? (
+              <div class="sonido">
+                <Onda de={c.onda} />
+                {deTuVoz(c).map((m, i) => <i key={i} style={{ left: pc(Math.max(0, m.t - 0.6)), width: pc(2.2), '--f': m.fuerza }} />)}
+              </div>
+            ) : busca && <div class="sonido busca"><span>Buscando tus reacciones…</span></div>}
             <div class="tira">
               <Tira clip={c} />
               <div class="fuera" style={{ left: 0, width: pc(ini) }} />
@@ -233,13 +252,14 @@ export function Editor({ clip: c, volver, editarClip, borrar, fallo, exportado, 
       </div>
 
       <aside class="panel col">
-        {c.pistas >= 3 && (
-          <>
-            <button class={`borde magia ${ocupado === 'edit' ? 'trabaja' : ''}`} disabled={!!ocupado} onClick={() => trabajar('edit', async () => abrirEdit(await api.crearEdit(c.ruta)))}><Icono de="magia" />{ocupado === 'edit' ? 'Creando el edit…' : 'Crear edit automático'}</button>
-            <span class="sua" style={{ fontSize: 14 }}>Cortes, cámara lenta y acercamientos según tus reacciones. El original no se toca.</span>
-          </>
-        )}
-        <h2>Recorte</h2>
+        <h2>Compartir ya</h2>
+        <div class="rapido">
+          <BotonCompartir clip={c} que="copiar" clase="borde" {...{ tarea, compartir }}>Copiar clip</BotonCompartir>
+          <BotonCompartir clip={c} que="discord" clase="borde" {...{ tarea, compartir }}>Discord</BotonCompartir>
+          <BotonCompartir clip={c} que="vertical" clase="borde" {...{ tarea, compartir }}>Vertical</BotonCompartir>
+        </div>
+        <span class="sua nota">Quedan en el portapapeles: pega con Ctrl+V.</span>
+        <h2>Ajustar antes</h2>
         <div class="formas" role="group" aria-label="Recorte">
           {FORMAS.map(([id, label, r]) => <button key={id} class="borde" aria-pressed={formato === id} onClick={() => setFormato(id)}><i style={{ aspectRatio: r }} />{label}</button>)}
         </div>
@@ -252,12 +272,15 @@ export function Editor({ clip: c, volver, editarClip, borrar, fallo, exportado, 
             <button class="icono" aria-pressed={p.mudo} aria-label={`${p.mudo ? 'Activar' : 'Silenciar'}: ${label}`} onClick={() => poner({ ...p, mudo: !p.mudo })}><Icono de={p.mudo ? 'mudo' : 'sonido'} /></button>
           </div>
         ))}
-        {(vol(equipo) !== 1 || vol(micro) !== 1) && !mudos && <span class="sua" style={{ fontSize: 14 }}>Estos volúmenes se aplican al exportar.</span>}
+        {(vol(equipo) !== 1 || vol(micro) !== 1) && !mudos && <span class="sua nota">Estos volúmenes se aplican al exportar.</span>}
         <h2>Guardar como</h2>
         <button class="borde destino" aria-pressed={!liviano} onClick={() => setLiviano(false)}>Calidad original<span class="sua">{intacto ? 'Corta sin recodificar. Puede empezar hasta 1 s antes.' : 'Se vuelve a codificar en la tarjeta gráfica.'}</span></button>
-        <button class="borde destino" aria-pressed={liviano} onClick={() => setLiviano(true)}>Liviano para Discord<span class="sua">Se ajusta para pesar menos de {DISCORD_MB} MB.</span></button>
+        <button class="borde destino" aria-pressed={liviano} onClick={() => setLiviano(true)}>Liviano para Discord<span class="sua">Se ajusta para pesar menos de {limite} MB.</span></button>
+        {c.pistas >= 3 && c.momentos.length > 0 && (
+          <button class={`borde magia ${ocupado === 'edit' ? 'trabaja' : ''}`} title="Cortes, cámara lenta y acercamientos según tus reacciones. El original no se toca." disabled={!!ocupado} onClick={() => trabajar('edit', async () => abrirEdit(await api.crearEdit(c.ruta)))}><Icono de="magia" />{ocupado === 'edit' ? 'Creando el edit…' : 'Crear edit automático'}</button>
+        )}
         <div class="cierre col">
-        <div class="pie"><span>Dura {num(dura, 1)} s</span><strong style={{ color: 'var(--txt)' }}>{liviano ? `menos de ${DISCORD_MB} MB` : `cerca de ${peso(crudo)}`}</strong></div>
+        <div class="pie"><span>Dura {num(dura, 1)} s</span><strong style={{ color: 'var(--txt)' }}>{liviano ? `menos de ${limite} MB` : `cerca de ${peso(crudo)}`}</strong></div>
         <button class={`principal ${ocupado === 'exportar' ? 'trabaja' : listo ? 'listo' : ''}`} disabled={!!ocupado} onClick={exportar}>{listo && !ocupado && <Visto />}{ocupado === 'exportar' ? 'Exportando…' : listo ? 'Copiado' : 'Exportar y copiar'}</button>
         </div>
       </aside>

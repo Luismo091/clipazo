@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { api } from './api';
 import { Cinta } from './Cinta';
+import { Acciones, type Que, type Tarea } from './Compartir';
 import { Fijar, Icono, Marca, Play } from './Iconos';
 import { iluminar } from './Luz';
 import { mejorMomento, miniatura, yaHecha } from './miniaturas';
+import { Onda } from './Onda';
 import type { Ajustes, Clip, Estado } from './tipos';
-import { hace, limitar, nombre, reloj } from './util';
+import { deTuVoz, hace, limitar, nombre, reloj } from './util';
 
 interface Props {
   clips?: Clip[];
@@ -18,9 +20,13 @@ interface Props {
   guardar: (segundos: number) => void;
   abrir: (c: Clip) => void;
   editarClip: (ruta: string, cambio: { fijado: boolean }) => void;
+  tarea?: Tarea;
+  compartir: (c: Clip, que: Que) => void;
+  mostrar: (c: Clip) => void;
+  borrar: (c: Clip) => void;
 }
 
-function Tarjeta({ clip: c, primera, abierto, nueva, abrir, fijar }: { clip: Clip; primera: boolean; abierto: boolean; nueva: boolean; abrir: () => void; fijar: () => void }) {
+function Tarjeta({ clip: c, primera, abierto, nueva, abrir, fijar, ...p }: Pick<Props, 'tarea' | 'compartir' | 'mostrar' | 'borrar'> & { clip: Clip; primera: boolean; abierto: boolean; nueva: boolean; abrir: () => void; fijar: () => void }) {
   const raiz = useRef<HTMLElement>(null);
   const imagen = useRef<HTMLImageElement>(null);
   const video = useRef<HTMLVideoElement>(null);
@@ -75,7 +81,7 @@ function Tarjeta({ clip: c, primera, abierto, nueva, abrir, fijar }: { clip: Cli
   useEffect(() => () => clearTimeout(espera.current), []);
 
   const pc = (t: number) => `${limitar((t / c.segundos) * 100, 0, 100)}%`;
-  const t = c.momentos.map((m) => m.t);
+  const t = deTuVoz(c).map((m) => m.t);
   const jugada = t.length ? { left: pc(Math.min(...t) - 3), right: `calc(100% - ${pc(Math.max(...t) + 3)})` } : undefined;
   return (
     <article ref={raiz} class={`carta ${nueva ? 'nueva' : ''}`} style={{ viewTransitionName: abierto ? 'clip' : undefined }} onPointerEnter={entrar} onPointerLeave={salir}>
@@ -85,13 +91,15 @@ function Tarjeta({ clip: c, primera, abierto, nueva, abrir, fijar }: { clip: Cli
         <span class="meta">{c.juego}<i />{hace(c.fecha)}{c.automatico && <><i />Automático</>}</span>
         <strong class="corta">{nombre(c)}</strong>
         <span class="base"><span class="dura">{reloj(c.segundos)}</span><span class="ver"><Play /></span></span>
-        <span class="recorrido">
+        <span class={`recorrido ${c.onda ? 'suena' : ''}`}>
+          {c.onda && <Onda de={c.onda} />}
           {jugada && <i class="jugada" style={jugada} />}
           <i class="avance" ref={avance} />
-          {c.momentos.map((m, i) => <span key={i} style={{ left: pc(m.t) }}><Marca tipo={m.tipo} lado={22} /></span>)}
+          {c.momentos.map((m, i) => <span key={i} class={`m-${m.tipo}`} style={{ left: pc(m.t) }}><Marca tipo={m.tipo} lado={22} /></span>)}
         </span>
       </button>
       <button class="icono fijo" aria-pressed={c.fijado} aria-label={`${c.fijado ? 'Quitar de fijados' : 'Fijar'}: ${nombre(c)}`} onClick={fijar}><Fijar on={c.fijado} /></button>
+      <Acciones clip={c} {...p} borrar={(x) => { salir(); p.borrar(x); }} />
     </article>
   );
 }
@@ -127,7 +135,7 @@ export function Biblioteca(p: Props) {
       )}
       <div class="rejilla">
         {ver.map((c, i) => (
-          <Tarjeta key={c.ruta} clip={c} primera={i === 0} abierto={c.ruta === p.abierto} nueva={!!antes && !antes.has(c.ruta)} abrir={() => p.abrir(c)} fijar={() => p.editarClip(c.ruta, { fijado: !c.fijado })} />
+          <Tarjeta key={c.ruta} clip={c} primera={i === 0} abierto={c.ruta === p.abierto} nueva={!!antes && !antes.has(c.ruta)} abrir={() => p.abrir(c)} fijar={() => p.editarClip(c.ruta, { fijado: !c.fijado })} tarea={p.tarea} compartir={p.compartir} mostrar={p.mostrar} borrar={p.borrar} />
         ))}
       </div>
     </main>

@@ -1,7 +1,9 @@
 import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
 import { Rango, Segmento as Grupo } from './Controles';
-import type { Ajustes, Clip, Estado, Formato } from './tipos';
+import { Creditos } from './Creditos';
+import { JuegosVista } from './JuegosVista';
+import type { Ajustes, Api, Clip, Estado, Formato } from './tipos';
 import { type Calidad, CALIDADES, calidadDe, mbpsDe, mbPorSegundo, num, peso, tiempo } from './util';
 
 interface Props {
@@ -9,15 +11,15 @@ interface Props {
   estado?: Estado;
   cambiar: (a: Ajustes) => void;
   clips: Clip[];
-  carpeta: string;
+  inicio?: Awaited<ReturnType<Api['inicio']>>;
   abrirCarpeta: () => void;
   probarAviso: () => void;
 }
 
-const SECCIONES = ['Captura', 'Edits automáticos', 'Atajos', 'Sonido', 'Almacenamiento', 'Apariencia'] as const;
+const SECCIONES = ['Captura', 'Juegos', 'Compartir', 'Atajos', 'Sonido', 'Almacenamiento', 'Apariencia', 'Edits automáticos', 'Créditos'] as const;
 const FABRICA = { guardar: 'F8', marcar: 'F7' };
 
-function Casilla({ on, poner, titulo, nota }: { on: boolean; poner: (v: boolean) => void; titulo: string; nota: string }) {
+export function Casilla({ on, poner, titulo, nota }: { on: boolean; poner: (v: boolean) => void; titulo: string; nota: string }) {
   return (
     <label class="casilla">
       <input type="checkbox" checked={on} onChange={(e) => poner(e.currentTarget.checked)} />
@@ -76,7 +78,7 @@ function Atajo({ titulo, nota, valor, otro, fabrica, poner }: { titulo: string; 
   );
 }
 
-export function AjustesVista({ ajustes: a, estado, cambiar, clips, carpeta, abrirCarpeta, probarAviso }: Props) {
+export function AjustesVista({ ajustes: a, estado, cambiar, clips, inicio, abrirCarpeta, probarAviso }: Props) {
   const [seccion, setSeccion] = useState<(typeof SECCIONES)[number]>('Captura');
   const captura = (c: Partial<Ajustes['captura']>) => cambiar({ ...a, captura: { ...a.captura, ...c } });
   const auto = (c: Partial<Ajustes['automatico']>) => cambiar({ ...a, automatico: { ...a.automatico, ...c } });
@@ -89,6 +91,7 @@ export function AjustesVista({ ajustes: a, estado, cambiar, clips, carpeta, abri
   };
   const modo = !encendida ? 'apagado' : a.automatico.activo ? 'auto' : 'manual';
   const elegirModo = (m: string) => cambiar({ ...a, captura: { ...a.captura, encendida: m !== 'apagado' }, automatico: { ...a.automatico, activo: m === 'apagado' ? a.automatico.activo : m === 'auto' } });
+  const [altoPantalla, hz] = inicio?.pantalla ?? [0, 0];
   const usado = clips.reduce((s, c) => s + c.bytes, 0) / 1e6;
 
   return (
@@ -110,8 +113,8 @@ export function AjustesVista({ ajustes: a, estado, cambiar, clips, carpeta, abri
             {modo === 'auto' && (
               <div class="panel caja col">
                 <strong>Guardar por su cuenta cuando</strong>
-                <Casilla on={a.automatico.voz} poner={(voz) => auto({ voz })} titulo="Gritas, te ríes o celebras" nota={microfono ? 'Aprende tu volumen normal de voz.' : 'Necesita el micrófono, que está apagado.'} />
-                <Casilla on={a.automatico.juego} poner={(juego) => auto({ juego })} titulo="El sonido del juego sube de golpe" nota="Puede guardar clips de más." />
+                <Casilla on={a.automatico.voz} poner={(voz) => auto({ voz })} titulo="Gritas, te ríes o celebras" nota={!microfono ? 'Necesita el micrófono, que está apagado.' : estado?.voz != null && estado.voz < 1 ? `Todavía está conociendo tu voz: ${num(estado.voz * 100)} %. Habla unos segundos mientras juegas.` : 'Ya conoce tu voz: compara tu volumen y tu tono con lo normal en ti.'} />
+                <Casilla on={a.automatico.juego} poner={(juego) => auto({ juego })} titulo="El juego suena mucho más fuerte" nota="Útil si juegas sin micrófono. Puede guardar clips de más." />
                 <label class="col" style={{ gap: 2 }}><strong>Sensibilidad</strong><Rango min={0} max={1} step={0.05} value={a.automatico.sensibilidad} onInput={(e) => auto({ sensibilidad: +e.currentTarget.value })} /><span class="pie"><span>Solo lo más fuerte</span><span>Casi todo</span></span></label>
               </div>
             )}
@@ -120,15 +123,24 @@ export function AjustesVista({ ajustes: a, estado, cambiar, clips, carpeta, abri
               <span class="sua">Vive en la RAM y no desgasta el disco. Si la cambias mientras juegas, la cinta empieza de nuevo.</span>
               <Rango min={30} max={300} step={30} value={memoria} onInput={(e) => { const m = +e.currentTarget.value; captura({ memoria: m, clip: Math.min(clip, m) }); }} />
             </label>
-            <Opcion titulo="Resolución" nota="Nunca agranda la imagen: usa la del juego si es menor."><Grupo titulo="Resolución" valor={alto} valores={[[720, '720p'], [1080, '1080p'], [1440, '1440p']]} poner={(v) => video({ alto: v })} /></Opcion>
-            <Opcion titulo="Fotogramas por segundo" nota="60 se ve fluido y pesa menos que 120."><Grupo titulo="Fotogramas por segundo" valor={fps} valores={[[30, '30'], [60, '60'], [120, '120']]} poner={(v) => video({ fps: v })} /></Opcion>
+            <Opcion titulo="Resolución" nota={`Nunca agranda la imagen: usa la del juego si es menor.${altoPantalla ? ` Tu pantalla es de ${altoPantalla}p.` : ''}`}><Grupo titulo="Resolución" valor={alto} valores={[[480, '480p'], [720, '720p'], [900, '900p'], [1080, '1080p'], [1440, '1440p'], [2160, '4K']]} poner={(v) => video({ alto: v })} /></Opcion>
+            <Opcion titulo="Fotogramas por segundo" nota={hz && fps > hz + 1 ? `Tu pantalla va a ${hz} Hz: por encima de eso solo se repiten cuadros.` : `60 se ve fluido y pesa menos.${hz ? ` Tu pantalla llega a ${hz} Hz.` : ''}`}><Grupo titulo="Fotogramas por segundo" valor={fps} valores={[[30, '30'], [60, '60'], [90, '90'], [120, '120'], [144, '144'], [165, '165'], [240, '240']]} poner={(v) => video({ fps: v })} /></Opcion>
             <Opcion titulo="Calidad" nota="Alta alcanza para casi todos los juegos."><Grupo titulo="Calidad" valor={calidad} valores={CALIDADES.map((c) => [c, c])} poner={(v) => video({ calidad: v })} /></Opcion>
             <div class="panel caja"><Casilla on={microfono} poner={(v) => captura({ microfono: v })} titulo="Grabar el micrófono" nota="Queda en su propia pista: puedes silenciarlo después." /></div>
           </>
         )}
+        {seccion === 'Juegos' && <JuegosVista captura={a.captura} estado={estado} cambiar={captura} />}
+        {seccion === 'Compartir' && (
+          <>
+            <div class="panel caja"><Casilla on={a.compartir.copiar} poner={(copiar) => cambiar({ ...a, compartir: { ...a.compartir, copiar } })} titulo={`Copiar el clip al presionar ${a.atajos.guardar}`} nota="Guardas, cambias a tu chat y pegas con Ctrl+V. Reemplaza lo que tengas copiado." /></div>
+            <Opcion titulo="Tu cuenta de Discord" nota="El botón Discord deja cada clip por debajo de ese peso. Si ya cabe, lo copia tal cual."><Grupo titulo="Tu cuenta de Discord" valor={a.compartir.discord_mb} valores={[[20, 'Gratis, 20 MB'], [50, 'Basic, 50 MB'], [1000, 'Nitro, 1 GB']]} poner={(discord_mb) => cambiar({ ...a, compartir: { ...a.compartir, discord_mb } })} /></Opcion>
+            <p class="sua">Clipazo no sube nada por su cuenta: el clip queda en tu portapapeles y tú decides dónde pegarlo.</p>
+          </>
+        )}
+        {seccion === 'Créditos' && <Creditos version={inicio?.version ?? ''} />}
         {seccion === 'Edits automáticos' && (
           <>
-            <div class="panel caja"><Casilla on={a.edicion.activa} poner={(activa) => edicion({ activa })} titulo="Editar al cerrar el juego" nota="Solo los clips automáticos. Nunca edita mientras juegas y el original no se toca." /></div>
+            <div class="panel caja"><Casilla on={a.edicion.activa} poner={(activa) => edicion({ activa })} titulo="Editar al cerrar el juego" nota="Solo los clips automáticos. Espera a que no haya ningún juego abierto y el original no se toca." /></div>
             <Opcion titulo="Forma" nota="Vertical sirve para TikTok, Reels y Shorts."><Grupo<Formato> titulo="Forma" valor={a.edicion.formato} valores={[['completo', 'Completo'], ['vertical', 'Vertical'], ['cuadrado', 'Cuadrado']]} poner={(formato) => edicion({ formato })} /></Opcion>
             <div class="panel caja col">
               <Casilla on={a.edicion.camara_lenta} poner={(camara_lenta) => edicion({ camara_lenta })} titulo="Cámara lenta en la mejor jugada" nota="Va donde tu reacción fue más fuerte." />
@@ -158,7 +170,7 @@ export function AjustesVista({ ajustes: a, estado, cambiar, clips, carpeta, abri
         {seccion === 'Almacenamiento' && (
           <>
             <div><div class="cifra">{peso(usado)}</div><div class="sua">en {clips.length} {clips.length === 1 ? 'clip' : 'clips'}</div></div>
-            <Opcion titulo="Carpeta de clips" nota={carpeta}><button class="borde" onClick={abrirCarpeta}>Abrir carpeta</button></Opcion>
+            <Opcion titulo="Carpeta de clips" nota={inicio?.carpeta ?? ''}><button class="borde" onClick={abrirCarpeta}>Abrir carpeta</button></Opcion>
             <p class="sua">Lo que eliminas pasa a la Papelera de Windows cuando sales de Clipazo.</p>
           </>
         )}

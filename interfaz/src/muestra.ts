@@ -20,6 +20,11 @@ const clip = (n: number, juego: string, titulo: string, hace: number, segundos: 
   ...mas,
 });
 
+const onda = (n: number, picos: number[]) => ({
+  juego: Array.from({ length: 240 }, (_, i) => Math.round(8 + 9 * Math.abs(Math.sin(i * 0.37 + n)) + 8 * Math.abs(Math.sin(i * 0.05 + n))).toString(36)).join(''),
+  voz: Array.from({ length: 240 }, (_, i) => Math.round(picos.reduce((a, p) => Math.max(a, 33 - Math.abs(i / 240 - p) * 420), i % 60 < 24 ? 9 + (i % 4) * 2 : 0)).toString(36)).join(''),
+});
+
 let clips: Clip[] = [
   clip(1, 'VALORANT', 'Clutch con un segundo', 0.1, 30, {
     fijado: true,
@@ -29,20 +34,23 @@ let clips: Clip[] = [
       { t: 14, tipo: 'juego', fuerza: 0.4 },
       { t: 21, tipo: 'voz', fuerza: 0.95 },
     ],
+    onda: onda(1, [0.31, 0.71]),
   }),
-  clip(2, 'Fortnite', '', 0.5, 20, { momentos: [{ t: 11, tipo: 'marca', fuerza: 1 }] }),
+  clip(2, 'Fortnite', '', 0.5, 20, { momentos: [{ t: 11, tipo: 'marca', fuerza: 1 }], onda: onda(2, []) }),
   clip(3, 'Fortnite', 'Edit', 26, 14, { pistas: 1, ancho: 1080, alto: 1920 }),
   clip(4, 'VALORANT', 'Cuatro bajas en B con un título bastante largo para probar', 27, 30, { automatico: true }),
 ];
 const tirados = new Map<string, Clip>();
 let ajustes: Ajustes = {
-  captura: { encendida: true, memoria: 120, clip: 30, alto: 1080, fps: 60, mbps: 20, microfono: true, carpeta: '', juegos: [] },
+  captura: { encendida: true, memoria: 120, clip: 30, alto: 1080, fps: 60, mbps: 20, microfono: true, carpeta: '', detectar: true, juegos: [], ignorados: [] },
   atajos: { guardar: 'F8', marcar: 'F7' },
   automatico: { activo: true, voz: true, juego: false, sensibilidad: 0.5 },
-  edicion: { activa: true, formato: 'completo', camara_lenta: true, acercar: true, bajar_juego: true, intensidad: 0.6 },
+  edicion: { activa: false, formato: 'completo', camara_lenta: true, acercar: true, bajar_juego: true, intensidad: 0.6 },
   sonido: { aviso: 0.7 },
+  compartir: { copiar: false, discord_mb: 20 },
   apariencia: { tema: 'negro', acento: 'brasa' },
 };
+const nacio = Date.now() - 12_000;
 const oyentes = new Set<(e: Evento) => void>();
 const avisar = (e: Evento) => oyentes.forEach((f) => f(e));
 const espera = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -50,7 +58,7 @@ const buscar = (ruta: string) => clips.find((c) => c.ruta === ruta)!;
 const jugando = () => ajustes.captura.encendida && !location.search.includes('sinjuego');
 
 export const muestra: Api = {
-  inicio: async () => ({ ajustes: structuredClone(ajustes), carpeta: 'C:\\Videos\\Clipazo', aviso: null }),
+  inicio: async () => ({ ajustes: structuredClone(ajustes), carpeta: 'C:\\Videos\\Clipazo', aviso: null, version: '0.2.0', pantalla: [1440, 165] }),
   estado: async () => {
     const paso = Math.floor((Date.now() / 1000 / ajustes.captura.memoria) * 160);
     const barra = (_: unknown, i: number) => {
@@ -59,6 +67,13 @@ export const muestra: Api = {
     };
     return {
       juego: jugando() ? 'VALORANT' : null,
+      exe: jugando() ? 'VALORANT-Win64-Shipping.exe' : null,
+      voz: location.search.includes('aprende') ? 0.4 : 1,
+      momentos: jugando()
+        ? ([[0, 'voz', 0.9], [37, 'juego', 0.5], [52, 'marca', 1], [80, 'voz', 0.45]] as const)
+            .map(([d, tipo, fuerza]) => ({ id: d, tipo, fuerza, hace: ((Date.now() - nacio) / 1000 + d) % 120 }))
+            .filter((m) => m.hace < ajustes.captura.memoria)
+        : [],
       codificador: 'NVIDIA H.264',
       ram_mb: jugando() ? 306 : 0,
       cubre: jugando() ? ajustes.captura.memoria : 0,
@@ -75,7 +90,7 @@ export const muestra: Api = {
     if (!jugando()) return avisar({ tipo: 'error', dato: 'Todavía no hay ningún juego grabándose' });
     const c = clip(Date.now(), 'VALORANT', '', 0, s);
     clips = [c, ...clips];
-    avisar({ tipo: 'clip', dato: { ruta: c.ruta, segundos: s, bytes: c.bytes, tardo_ms: 41, automatico: false } });
+    avisar({ tipo: 'clip', dato: { ruta: c.ruta, segundos: s, bytes: c.bytes, tardo_ms: 41, automatico: false, copiado: ajustes.compartir.copiar } });
   },
   cambiarAjustes: async (a) => void (ajustes = structuredClone(a)),
   cambiarClip: async (ruta, cambio) => void Object.assign(buscar(ruta), cambio),
@@ -98,6 +113,16 @@ export const muestra: Api = {
     clips = [e, ...clips];
     return e.ruta;
   },
+  copiar: () => espera(120).then(() => {}),
+  analizar: async (ruta) => {
+    await espera(700);
+    return Object.assign(buscar(ruta), { onda: onda(5, [0.4]), momentos: [{ t: buscar(ruta).segundos * 0.4, tipo: 'voz', fuerza: 0.8 }] });
+  },
+  programas: async () => [
+    { exe: 'chrome.exe', titulo: 'Guía de Astra - Google Chrome', juego: null },
+    { exe: 'VALORANT-Win64-Shipping.exe', titulo: 'VALORANT', juego: 'VALORANT' },
+    { exe: 'MiJuegoIndie.exe', titulo: 'Mi juego indie', juego: null },
+  ],
   abrirCarpeta: async () => {},
   mostrarArchivo: async () => {},
   probarAviso: async () => {},

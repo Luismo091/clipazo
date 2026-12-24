@@ -97,7 +97,7 @@ unsafe fn buscar(luid: LUID) -> Result<(IMFTransform, String)> {
         }
         Err(_) => "codificador de la tarjeta gráfica".into(),
     };
-    Ok((activador.ActivateObject()?, nombre))
+    Ok((activador.ActivateObject().context("el codificador no arrancó")?, nombre))
 }
 
 unsafe fn configurar(mft: &IMFTransform, dispositivo: &ID3D11Device, f: Formato) -> Result<()> {
@@ -107,7 +107,7 @@ unsafe fn configurar(mft: &IMFTransform, dispositivo: &ID3D11Device, f: Formato)
     MFCreateDXGIDeviceManager(&mut ficha, &mut gestor)?;
     let gestor = gestor.context("no se pudo crear el gestor de video")?;
     gestor.ResetDevice(dispositivo, ficha)?;
-    mft.ProcessMessage(MFT_MESSAGE_SET_D3D_MANAGER, gestor.as_raw() as usize)?;
+    mft.ProcessMessage(MFT_MESSAGE_SET_D3D_MANAGER, gestor.as_raw() as usize).context("el codificador no aceptó la tarjeta gráfica")?;
 
     let bps = f.mbps * 1_000_000;
     if let Ok(api) = mft.cast::<ICodecAPI>() {

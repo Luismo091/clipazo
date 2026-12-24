@@ -5,9 +5,9 @@ use crate::codificador::Aac;
 use crate::{sonido, ventanas};
 use anyhow::{bail, Context, Result};
 use clipazo_nucleo::ajustes::Ajustes;
-use clipazo_nucleo::biblioteca::{escribir_ficha, Ficha, Marca};
+use clipazo_nucleo::biblioteca::{escribir_ficha, Ficha, Marca, Onda};
 use clipazo_nucleo::cinta::Cinta;
-use clipazo_nucleo::detector::Momento;
+use clipazo_nucleo::detector::{Momento, Nivel, Perfil, Tipo};
 use clipazo_nucleo::mp4::{escribir, Audio, Video};
 use clipazo_nucleo::{a_segundos, SEGUNDO};
 use std::collections::VecDeque;
@@ -34,16 +34,39 @@ pub struct Cintas {
     pub codificador: String,
     pub fallo: Option<String>,
     /// Volumen reciente, para dibujar la cinta.
-    pub niveles: VecDeque<(i64, f32)>,
+    pub niveles: VecDeque<Nivel>,
+    /// Reacciones y marcas recientes, para todos los clips que se guarden.
+    pub momentos: VecDeque<Momento>,
+    /// El jugador está en el juego y no en otra ventana.
+    pub al_frente: bool,
+    /// Algo que el jugador debería saber de esta grabación.
+    pub nota: Option<String>,
 }
 
 impl Cintas {
-    pub fn anotar_nivel(&mut self, pts: i64, db: f32) {
-        self.niveles.push_back((pts, db));
+    pub fn anotar_nivel(&mut self, n: Nivel) {
+        self.niveles.push_back(n);
         // Unos diez minutos, lo máximo que dura la cinta.
         if self.niveles.len() > 7200 {
             self.niveles.pop_front();
         }
+    }
+
+    pub fn anotar_momento(&mut self, m: Momento) {
+        self.momentos.push_back(m);
+        if self.momentos.len() > 400 {
+            self.momentos.pop_front();
+        }
+    }
+
+    /// Lo que se dibuja en la línea de tiempo: todas tus reacciones y lo más fuerte del juego.
+    fn destacados(&self, desde: i64, hasta: i64) -> Vec<Momento> {
+        let dentro = self.momentos.iter().filter(|m| (desde..=hasta).contains(&m.pts)).copied();
+        let (mut juego, mut resto): (Vec<_>, Vec<_>) = dentro.partition(|m| m.tipo == Tipo::Juego);
+        juego.sort_by(|a, b| b.fuerza.total_cmp(&a.fuerza));
+        resto.extend(juego.into_iter().take(5));
+        resto.sort_by_key(|m| m.pts);
+        resto
     }
 }
 
@@ -61,7 +84,7 @@ pub struct Sesion {
 }
 
 impl Sesion {
-    pub fn iniciar(destino: Destino, a: &Ajustes, momentos: Sender<Momento>) -> Result<Self> {
+    pub fn iniciar(destino: Destino, a: &Ajustes, voz: Arc<Mutex<Perfil>>, momentos: Sender<Momento>) -> Result<Self> {
         // Un poco más de lo pedido, porque los clips empiezan en un cuadro clave.
         let largo = (a.captura.memoria as i64 + 1) * SEGUNDO;
         let cintas = Arc::new(Mutex::new(Cintas {
@@ -78,10 +101,13 @@ impl Sesion {
             codificador: String::new(),
             fallo: None,
             niveles: VecDeque::new(),
+            momentos: VecDeque::new(),
+            al_frente: true,
+            nota: None,
         }));
         let parar = Arc::new(AtomicBool::new(false));
         let mut hilos =
-            sonido::iniciar(parar.clone(), cintas.clone(), a.captura.microfono, a.automatico.clone(), momentos)?;
+            sonido::iniciar(parar.clone(), cintas.clone(), a.captura.microfono, voz, momentos)?;
         let (alto, c) = (parar.clone(), cintas.clone());
         let ajustes = a.captura.clone();
         hilos.push(std::thread::Builder::new().name("captura".into()).spawn(move || {
@@ -112,7 +138,6 @@ pub fn guardar(
     carpeta: &Path,
     juego: &str,
     (desde, hasta): (i64, i64),
-    momentos: &[Momento],
     automatico: bool,
 ) -> Result<Guardado> {
     let reloj = Instant::now();
@@ -128,6 +153,11 @@ pub fn guardar(
     };
     let base = primero.pts;
     let segundos = a_segundos(ultimo.pts - base) + 1.0 / fps as f64;
+    let (momentos, onda) = {
+        let c = cintas.lock().unwrap();
+        let niveles = c.niveles.iter().map(|n| (a_segundos(n.pts - base), n.juego, n.voz));
+        (c.destacados(base, ultimo.pts), Onda::dibujar(segundos, niveles))
+    };
 
     let carpeta = carpeta.join(juego);
     std::fs::create_dir_all(&carpeta).with_context(|| format!("no pude crear {}", carpeta.display()))?;
@@ -160,6 +190,7 @@ pub fn guardar(
         fps,
         pistas: 3,
         momentos: marcas,
+        onda: Some(onda),
     };
     escribir_ficha(&ruta, &ficha)?;
     Ok(Guardado { ruta, segundos, bytes, tardo_ms: reloj.elapsed().as_millis() })

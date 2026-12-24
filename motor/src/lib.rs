@@ -16,6 +16,7 @@ pub use sesion::{guardar, Guardado, Sesion};
 
 use anyhow::{anyhow, Context, Result};
 use clipazo_nucleo::ajustes::Ajustes;
+use clipazo_nucleo::detector::Perfil;
 use std::path::PathBuf;
 use windows::Win32::Media::MediaFoundation::{MFStartup, MFSTARTUP_FULL, MF_VERSION};
 
@@ -50,6 +51,18 @@ pub fn preservar_ajustes() -> Option<PathBuf> {
     let copia = ruta.with_extension("con-error.toml");
     std::fs::copy(&ruta, &copia).ok()?;
     Some(copia)
+}
+
+/// Lo que ya se sabe de la voz del jugador. Son cuatro promedios, no una grabación.
+pub fn leer_voz() -> Perfil {
+    let leer = || serde_json::from_slice(&std::fs::read(ruta_ajustes().ok()?.with_file_name("voz.json")).ok()?).ok();
+    leer().unwrap_or_default()
+}
+
+pub fn escribir_voz(p: &Perfil) {
+    if let (Ok(ruta), Ok(texto)) = (ruta_ajustes(), serde_json::to_vec(p)) {
+        let _ = std::fs::write(ruta.with_file_name("voz.json"), texto);
+    }
 }
 
 pub fn escribir_ajustes(a: &Ajustes) -> Result<()> {

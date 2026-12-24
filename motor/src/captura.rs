@@ -6,7 +6,7 @@
 use crate::codificador::{Formato, Video};
 use crate::sesion::Cintas;
 use crate::ventanas::{ahora, iniciar_com};
-use anyhow::{bail, Context, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use clipazo_nucleo::ajustes::Captura as Ajustes;
 use clipazo_nucleo::SEGUNDO;
 use std::mem::ManuallyDrop;
@@ -27,9 +27,11 @@ use windows::Win32::Graphics::Dxgi::Common::{
 use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIAdapter1, IDXGIDevice, IDXGIFactory1};
 use windows::Win32::Graphics::Gdi::{MonitorFromWindow, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY};
 use windows::Win32::Media::MediaFoundation::{IMF2DBuffer, IMFSample, MFCreateDXGISurfaceBuffer, MFCreateSample};
+use windows::Win32::Media::{timeBeginPeriod, timeEndPeriod};
 use windows::Win32::System::Threading::{
-    CreateWaitableTimerExW, GetCurrentThread, SetThreadPriority, SetWaitableTimer, WaitForSingleObject,
-    CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, INFINITE, THREAD_PRIORITY_HIGHEST, TIMER_ALL_ACCESS,
+    CreateWaitableTimerExW, GetCurrentProcess, GetCurrentThread, ProcessPowerThrottling, SetProcessInformation, SetThreadPriority,
+    SetWaitableTimer, WaitForSingleObject, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, INFINITE, PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+    PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION, PROCESS_POWER_THROTTLING_STATE, THREAD_PRIORITY_HIGHEST, TIMER_ALL_ACCESS,
 };
 use windows::Win32::System::WinRT::Direct3D11::{CreateDirect3D11DeviceFromDXGIDevice, IDirect3DDxgiInterfaceAccess};
 use windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemInterop;
@@ -47,6 +49,7 @@ pub enum Destino {
 /// Graba hasta que `parar` sea verdadero. Bloquea el hilo.
 pub fn grabar(destino: Destino, a: &Ajustes, parar: &AtomicBool, cintas: Arc<Mutex<Cintas>>) -> Result<()> {
     iniciar_com();
+    let _pausas = PausasCortas::pedir();
     unsafe {
         let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
         let ventana = match destino {
@@ -69,17 +72,10 @@ pub fn grabar(destino: Destino, a: &Ajustes, parar: &AtomicBool, cintas: Arc<Mut
             bail!("la ventana está minimizada");
         }
 
-        let alto = (tamano.Height as u32).min(a.alto) & !1;
-        let ancho = (tamano.Width as u32 * alto / tamano.Height as u32) & !1;
-        let f = Formato { ancho, alto, fps: a.fps, mbps: a.mbps };
-        {
-            let mut c = cintas.lock().unwrap();
-            (c.ancho, c.alto, c.fps) = (ancho, alto, a.fps);
-        }
-
-        let recibe = cintas.clone();
-        let avisa = cintas.clone();
-        let codificador = Video::abrir(
+        let abrir = |f: Formato| {
+            let recibe = cintas.clone();
+            let avisa = cintas.clone();
+            Video::abrir(
             &dispositivo,
             luid,
             f,
@@ -94,8 +90,32 @@ pub fn grabar(destino: Destino, a: &Ajustes, parar: &AtomicBool, cintas: Arc<Mut
                 c.video.meter(&cuadro.datos, pts, cuadro.clave);
             },
             move |e| avisa.lock().unwrap().fallo = Some(e),
-        )?;
-        cintas.lock().unwrap().codificador = codificador.nombre.clone();
+            )
+        };
+        // Si la tarjeta no puede con lo pedido, se baja un escalón en lugar de no grabar.
+        let pedido = medida(tamano.Width as u32, tamano.Height as u32, a.alto);
+        let menor = medida(tamano.Width as u32, tamano.Height as u32, a.alto.min(1080));
+        let escalones = [(pedido, a.fps), (pedido, a.fps.min(120)), (menor, a.fps.min(120)), (menor, a.fps.min(60))];
+        let mut abierto = Err(anyhow!("sin formatos"));
+        for (i, &((ancho, alto), fps)) in escalones.iter().enumerate() {
+            if i > 0 && escalones[i - 1] == escalones[i] {
+                continue;
+            }
+            let f = Formato { ancho, alto, fps, mbps: a.mbps };
+            abierto = abrir(f).map(|c| (c, f));
+            if abierto.is_ok() {
+                break;
+            }
+        }
+        let (codificador, f) = abierto?;
+        {
+            let mut c = cintas.lock().unwrap();
+            (c.ancho, c.alto, c.fps) = (f.ancho, f.alto, f.fps);
+            c.codificador = codificador.nombre.clone();
+            if (f.alto, f.fps) != (pedido.1, a.fps) {
+                c.nota = Some(format!("Tu tarjeta gráfica no pudo con {}p a {} fps. Estoy grabando a {}p y {} fps", pedido.1, a.fps, f.alto, f.fps));
+            }
+        }
 
         let dxgi: IDXGIDevice = dispositivo.cast()?;
         let winrt: IDirect3DDevice = CreateDirect3D11DeviceFromDXGIDevice(&dxgi)?.cast()?;
@@ -105,7 +125,7 @@ pub fn grabar(destino: Destino, a: &Ajustes, parar: &AtomicBool, cintas: Arc<Mut
         // Estas opciones dependen de la versión de Windows.
         let _ = sesion.SetIsBorderRequired(false);
         let _ = sesion.SetIsCursorCaptureEnabled(matches!(destino, Destino::Pantalla));
-        let periodo = SEGUNDO / a.fps as i64;
+        let periodo = SEGUNDO / f.fps as i64;
         let _ = sesion.SetMinUpdateInterval(TimeSpan { Duration: periodo / 2 });
         sesion.StartCapture()?;
 
@@ -145,6 +165,9 @@ pub fn grabar(destino: Destino, a: &Ajustes, parar: &AtomicBool, cintas: Arc<Mut
                 let mut c = cintas.lock().unwrap();
                 c.cuadros += 1;
                 c.perdidos += !entro as u64;
+                if c.nota.is_none() && c.cuadros > f.fps as u64 * 10 && c.perdidos * 12 > c.cuadros {
+                    c.nota = Some(format!("Tu tarjeta gráfica no alcanza a grabar {}p a {} fps. Baja los FPS o la resolución en Ajustes", f.alto, f.fps));
+                }
                 if c.fallo.is_some() {
                     break;
                 }
@@ -154,6 +177,12 @@ pub fn grabar(destino: Destino, a: &Ajustes, parar: &AtomicBool, cintas: Arc<Mut
         let _ = cuadros.Close();
     }
     Ok(())
+}
+
+/// Nunca agranda la imagen. H.264 en la tarjeta gráfica llega a 4096 de ancho.
+fn medida(ancho: u32, alto: u32, maximo: u32) -> (u32, u32) {
+    let h = alto.min(maximo).min(4096 * alto / ancho);
+    ((ancho * h / alto) & !1, h & !1)
 }
 
 /// La tarjeta que dibuja ese monitor: así la imagen no tiene que cruzar entre tarjetas.
@@ -314,6 +343,32 @@ unsafe fn textura(d: &ID3D11Device, f: Formato) -> Result<ID3D11Texture2D> {
     t.context("sin textura")
 }
 
+/// Los codificadores esperan a la tarjeta con pausas cortas que Windows redondea a 15,6 ms: a 120 fps
+/// se perderían cuadros. Esto pide pausas de 1 ms, también con Clipazo tapado por el juego.
+struct PausasCortas;
+
+impl PausasCortas {
+    fn pedir() -> Self {
+        let regla = PROCESS_POWER_THROTTLING_STATE {
+            Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+            ControlMask: PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION,
+            StateMask: 0,
+        };
+        unsafe {
+            // Solo existe en Windows 11; en Windows 10 no hace falta.
+            let _ = SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &regla as *const _ as *const _, size_of_val(&regla) as u32);
+            timeBeginPeriod(1);
+        }
+        Self
+    }
+}
+
+impl Drop for PausasCortas {
+    fn drop(&mut self) {
+        unsafe { timeEndPeriod(1) };
+    }
+}
+
 /// Espera precisa sin gastar procesador.
 struct Reloj(HANDLE);
 
@@ -334,5 +389,106 @@ impl Reloj {
 impl Drop for Reloj {
     fn drop(&mut self) {
         let _ = unsafe { CloseHandle(self.0) };
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+    use windows::Win32::Media::MediaFoundation::{MFStartup, MFSTARTUP_FULL, MF_VERSION};
+
+    #[test]
+    fn respeta_la_forma_y_los_limites() {
+        assert_eq!(medida(1920, 1080, 1440), (1920, 1080));
+        assert_eq!(medida(2560, 1440, 1080), (1920, 1080));
+        assert_eq!(medida(3840, 2160, 2160), (3840, 2160));
+        assert_eq!(medida(5120, 1440, 2160), (4096, 1152));
+        assert_eq!(medida(1080, 1920, 720), (404, 720));
+    }
+
+    /// Codifica un segundo de cada formato con la tarjeta real: `cargo test -p clipazo-motor -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "necesita una tarjeta gráfica con codificador H.264"]
+    fn la_tarjeta_admite_los_formatos_de_los_ajustes() {
+        iniciar_com();
+        unsafe {
+            MFStartup(MF_VERSION, MFSTARTUP_FULL).unwrap();
+            let monitor = MonitorFromWindow(HWND::default(), MONITOR_DEFAULTTOPRIMARY);
+            let (adaptador, luid) = adaptador_de(monitor).unwrap();
+            let (d, _) = crear_dispositivo(&adaptador).unwrap();
+            for (ancho, alto, fps) in [(1280, 720, 60), (1920, 1080, 120), (1920, 1080, 165), (1920, 1080, 240), (2560, 1440, 144), (2560, 1440, 240), (3840, 2160, 60), (3840, 2160, 120)] {
+                let f = Formato { ancho, alto, fps, mbps: 40 };
+                let (tx, rx) = std::sync::mpsc::channel();
+                let fallo = tx.clone();
+                let v = Video::abrir(&d, luid, f, move |_, c| drop(tx.send(Ok(c.datos.len()))), move |e| drop(fallo.send(Err(e))));
+                let v = match v {
+                    Ok(v) => v,
+                    Err(e) => {
+                        println!("{ancho}x{alto} a {fps}: no lo acepta ({e:#})");
+                        continue;
+                    }
+                };
+                let inicio = std::time::Instant::now();
+                let t: Vec<_> = (0..TEXTURAS).map(|_| textura(&d, f).unwrap()).collect();
+                let periodo = SEGUNDO / fps as i64;
+                let mut entraron = 0;
+                while entraron < fps as i64 {
+                    if v.enviar(muestra(&t[entraron as usize % TEXTURAS], entraron * periodo, periodo).unwrap()) {
+                        entraron += 1;
+                    } else {
+                        std::thread::sleep(std::time::Duration::from_micros(300));
+                    }
+                }
+                drop(v);
+                let salidas: Vec<_> = rx.iter().collect();
+                let error = salidas.iter().find_map(|s| s.as_ref().err());
+                println!("{ancho}x{alto} a {fps}: {} cuadros en {} ms {}", salidas.len(), inicio.elapsed().as_millis(), error.cloned().unwrap_or_default());
+            }
+        }
+    }
+
+    /// A ritmo real: con la imagen quieta se repite la misma textura, y en juego se alternan.
+    #[test]
+    #[ignore = "necesita una tarjeta gráfica con codificador H.264"]
+    fn cada_tarjeta_aguanta_el_ritmo() {
+        iniciar_com();
+        let _pausas = PausasCortas::pedir();
+        unsafe {
+            MFStartup(MF_VERSION, MFSTARTUP_FULL).unwrap();
+            let fabrica: IDXGIFactory1 = CreateDXGIFactory1().unwrap();
+            let solo = std::env::var("TARJETA").unwrap_or_default();
+            for a in (0..).map_while(|i| fabrica.EnumAdapters1(i).ok()) {
+                let desc = a.GetDesc1().unwrap();
+                let nombre = String::from_utf16_lossy(&desc.Description);
+                if !nombre.contains(&solo) {
+                    continue;
+                }
+                let salidas = (0..).map_while(|i| a.EnumOutputs(i).ok()).count();
+                println!("{}: {salidas} pantallas", nombre.trim_end_matches('\0'));
+                let Ok((d, _)) = crear_dispositivo(&a) else { continue };
+                for (alto, fps) in [(1080, 60), (1080, 120), (1080, 240), (1440, 144)] {
+                    for quieta in [false, true] {
+                        let f = Formato { ancho: alto * 16 / 9, alto, fps, mbps: 30 };
+                        let v = match Video::abrir(&d, desc.AdapterLuid, f, |_, _| {}, |e| println!("{e}")) {
+                            Ok(v) => v,
+                            Err(e) => {
+                                println!("{} | {alto}p{fps}: no abre ({e:#})", nombre.trim_end_matches('\0'));
+                                continue;
+                            }
+                        };
+                        let t: Vec<_> = (0..TEXTURAS).map(|_| textura(&d, f).unwrap()).collect();
+                        let (reloj, periodo, total) = (Reloj::nuevo().unwrap(), SEGUNDO / fps as i64, fps as i64 * 2);
+                        let (mut siguiente, mut perdidos) = (ahora(), 0);
+                        for n in 0..total {
+                            siguiente += periodo;
+                            reloj.esperar(siguiente);
+                            let cual = if quieta { 0 } else { n as usize % TEXTURAS };
+                            perdidos += !v.enviar(muestra(&t[cual], siguiente, periodo).unwrap()) as i64;
+                        }
+                        println!("{} | {} | {alto}p{fps} {}: {perdidos} perdidos de {total}", nombre.trim_end_matches('\0'), v.nombre, if quieta { "quieta" } else { "alterna" });
+                    }
+                }
+            }
+        }
     }
 }

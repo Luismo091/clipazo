@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { Visto } from './Iconos';
+import { Marca, MOMENTO, Visto } from './Iconos';
 import { Segmento } from './Controles';
 import type { Ajustes, Estado } from './tipos';
 import { tiempo } from './util';
@@ -39,7 +39,8 @@ export function Cinta({ estado, ajustes, guardados, cambiar, guardar }: Props) {
     return () => clearTimeout(r);
   }, [guardados]);
 
-  const pie = !encendida ? 'La grabación está apagada' : viva ? '' : 'Abre un juego y empieza a llenarse sola';
+  const aprende = viva && ajustes.automatico.activo && ajustes.automatico.voz && estado.voz !== null && estado.voz < 1;
+  const pie = !encendida ? 'La grabación está apagada' : !viva ? 'Abre un juego y empieza a llenarse sola' : aprende ? `Conociendo tu voz: ${Math.round(estado.voz! * 100)} %` : '';
   return (
     <section class={`panel cinta ${viva ? 'viva' : ''}`} aria-label="La cinta" style={{ '--corte': corte }}>
       <div class="izq">
@@ -54,6 +55,13 @@ export function Cinta({ estado, ajustes, guardados, cambiar, guardar }: Props) {
             </div>
           </div>
           <b />
+          {viva && (
+            <div class="vistas">
+              {estado.momentos.filter((m) => m.hace <= memoria).map((m) => (
+                <span key={m.id} class={`m-${m.tipo}`} title={MOMENTO[m.tipo][0]} style={{ left: `${(1 - m.hace / memoria) * 100}%`, '--f': m.fuerza }}>{m.tipo !== 'juego' && <Marca tipo={m.tipo} lado={22} />}</span>
+              ))}
+            </div>
+          )}
         </div>
         <div class="pie"><span>hace {tiempo(memoria)}</span><span>{pie}</span><span class={viva ? 'vivo' : ''}>ahora</span></div>
       </div>

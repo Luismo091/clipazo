@@ -1,5 +1,6 @@
 import { api } from './api';
 import type { Clip } from './tipos';
+import { deTuVoz } from './util';
 
 const ANCHO = 960;
 const ALTO = 540;
@@ -8,7 +9,7 @@ const pedidas = new Map<string, Promise<string>>();
 let cola: Promise<unknown> = Promise.resolve();
 
 /** El segundo que mejor cuenta el clip: su reacción más fuerte, o la mitad. */
-export const mejorMomento = (c: Clip) => c.momentos.reduce((a, m) => (m.fuerza > a.fuerza ? m : a), { t: c.segundos / 2, fuerza: -1 }).t;
+export const mejorMomento = (c: Clip) => deTuVoz(c).reduce((a, m) => (m.fuerza > a.fuerza ? m : a), { t: c.segundos / 2, fuerza: -1 }).t;
 
 export const yaHecha = (c: Clip) => hechas.get(c.ruta) ?? (c.miniatura ? api.imagen(c.ruta) : undefined);
 

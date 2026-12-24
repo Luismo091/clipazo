@@ -3,17 +3,20 @@
 Grabador de clips de juegos para Windows, hecho en Rust. Mantiene los últimos
 minutos ya comprimidos en la RAM y, cuando algo bueno pasa, los guarda sin recodificar.
 
-> En desarrollo, probado con VALORANT en Windows 11 y una tarjeta NVIDIA.
+> En desarrollo, probado con VALORANT en Windows 11 con gráficas NVIDIA y AMD.
 
 ## Qué hace
 
 - **Cinta en memoria:** nada se escribe al disco hasta que guardas un clip.
-- **Clips automáticos:** aprende tu volumen normal de voz y guarda cuando gritas, te ríes o celebras.
-- **Edits automáticos:** al cerrar el juego corta el tiempo muerto, pone cámara lenta en la mejor
-  jugada, acerca la imagen en cada reacción y baja el juego cuando hablas.
+- **Detecta tus juegos solo:** los de Steam, Epic, Riot y Xbox, y los que Windows ya reconoce. Los lanzadores no cuentan.
+- **Clips automáticos:** aprende tu volumen y tu tono normales de voz y guarda cuando gritas, te ríes o celebras.
+- **Línea de reacciones:** cada clip muestra dónde sonó el juego, dónde hablaste y dónde reaccionaste.
+- **Compartir rápido:** copia el clip al portapapeles, lo deja liviano para Discord o lo pasa a vertical sin abrir el editor.
+- **Hasta 4K y 240 fps**, según lo que aguanten tu pantalla y tu tarjeta gráfica.
+- **Edits automáticos (opcional):** corta el tiempo muerto, pone cámara lenta en la mejor jugada,
+  acerca la imagen en cada reacción y baja el juego cuando hablas.
 - **Sonido en tres pistas:** mezcla, equipo y micrófono. Funciona con audífonos 7.1 y no graba los avisos de Clipazo.
 - **Aviso propio al guardar:** un golpe grave y dos notas, con volumen ajustable.
-- **Perfiles por juego:** VALORANT, Fortnite y otros; agrega los tuyos en los ajustes.
 
 No se engancha al juego ni lee su memoria: usa la captura de pantalla propia de Windows.
 
@@ -39,6 +42,9 @@ Medido a 1080p, 120 fps y 30 Mbps con una cinta de 2 minutos, en un portátil co
 | Ventana tapada por el juego | 0 % de procesador |
 | Ventana cerrada, sin grabar | menos de 10 MB |
 
+Usa el codificador de la tarjeta que dibuja la pantalla. La AMD integrada de ese portátil llega a unos
+165 fps a 1080p; si pides más de lo que tu tarjeta alcanza, Clipazo avisa.
+
 `clipazo-consola medir` hace la misma medición en tu equipo sin guardar nada. La duración de la cinta
 y los Mbps deciden casi toda la RAM.
 
@@ -63,6 +69,20 @@ con un motor simulado. Para desarrollar, `pnpm tauri build --no-bundle -- --prof
 | `motor/` | Captura, codificación en la tarjeta gráfica, sonido, atajos y edits. Incluye una versión de consola. |
 | `interfaz/` | La ventana (Preact) y la aplicación (Tauri). |
 | `diseno/` | Prototipo inicial. |
+
+## Créditos y licencias
+
+Clipazo usa Rust, [Tauri](https://tauri.app), [Preact](https://preactjs.com),
+[windows-rs](https://github.com/microsoft/windows-rs) y la tipografía
+[Bai Jamjuree](https://github.com/cadsondemak/Bai-Jamjuree) (SIL Open Font License 1.1), entre otros.
+La lista completa está en [`creditos.json`](interfaz/src/creditos.json) y los textos de cada licencia en
+[`licencias.txt`](interfaz/src/licencias.txt); en la aplicación aparecen en Ajustes, Créditos.
+`node herramientas/creditos.mjs` los vuelve a generar cuando cambian las dependencias.
+
+FFmpeg es un programa aparte que instala cada persona: Clipazo no lo incluye.
+
+Clipazo no está afiliado a Riot Games, Epic Games, Discord ni a ningún otro juego o servicio que menciona.
+Sus nombres y marcas son de sus dueños.
 
 ## Lo que sigue
 

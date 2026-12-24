@@ -66,7 +66,7 @@ pub fn argumentos(p: &Pedido, e: &Entrada, fuente: &str, salida: &str, codificad
     // Con poco peso disponible se ve mejor una imagen más chica que una llena de cuadros.
     let lado = match kbps {
         Some(k) if k < 1200 => 480,
-        Some(k) if k < 3500 => 720,
+        Some(k) if k < 5000 => 720,
         _ => u32::MAX,
     };
     let menor = ancho.min(alto);
@@ -74,7 +74,9 @@ pub fn argumentos(p: &Pedido, e: &Entrada, fuente: &str, salida: &str, codificad
         ancho = (ancho * lado / menor + 1) & !1;
         alto = (alto * lado / menor + 1) & !1;
     }
-    let mut f = format!("[0:v]{corte}scale={ancho}:{alto}:flags=bicubic,setsar=1");
+    // Ningún chat ni red social muestra más de 60, y así tarda la mitad.
+    let ritmo = if e.fps > 60 { "fps=60," } else { "" };
+    let mut f = format!("[0:v]{ritmo}{corte}scale={ancho}:{alto}:flags=bicubic,setsar=1");
     if !p.texto.trim().is_empty() {
         f += &format!(
             ",drawtext=fontfile='{}':textfile=texto.txt:expansion=none:fontcolor=white:fontsize=h/18:\
@@ -123,6 +125,16 @@ mod pruebas {
         let k = Pedido { max_mb: Some(10.0), ..pedido() }.kbps().unwrap();
         assert!((7000..7500).contains(&k), "{k}");
         assert_eq!(pedido().kbps(), None);
+    }
+
+    #[test]
+    fn comparte_a_60_como_maximo() {
+        let con = |fps| {
+            let e = Entrada { archivo: "a.mp4", ancho: 1920, alto: 1080, fps, pistas: 3 };
+            argumentos(&pedido(), &e, "", "b.mp4", &[], Some(4800)).join(" ")
+        };
+        assert!(con(120).contains("fps=60,scale=1280:720"));
+        assert!(!con(60).contains("fps="));
     }
 
     #[test]

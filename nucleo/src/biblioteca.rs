@@ -15,7 +15,40 @@ pub struct Marca {
     pub fuerza: f64,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+/// Volumen a lo largo del clip: un carácter por punto, de `0` a `z`.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Onda {
+    pub juego: String,
+    pub voz: String,
+}
+
+impl Onda {
+    pub const PUNTOS: usize = 240;
+
+    /// `niveles` trae el segundo dentro del clip y el volumen en dB del juego y de la voz.
+    pub fn dibujar(segundos: f64, niveles: impl Iterator<Item = (f64, f32, f32)>) -> Self {
+        let mut puntos = [[0u8; 2]; Self::PUNTOS];
+        for (t, juego, voz) in niveles {
+            let i = (t / segundos * Self::PUNTOS as f64).floor();
+            if (0.0..Self::PUNTOS as f64).contains(&i) {
+                for (p, db) in puntos[i as usize].iter_mut().zip([juego, voz]) {
+                    *p = (*p).max(((db + 60.0) / 60.0 * 35.0).clamp(0.0, 35.0) as u8);
+                }
+            }
+        }
+        // Los clips cortos tienen menos mediciones que puntos: se repite la anterior.
+        let mut antes = [0; 2];
+        let mut texto = |c: usize| {
+            puntos.iter().map(|p| {
+                if p != &[0; 2] { antes[c] = p[c] }
+                char::from_digit(antes[c] as u32, 36).unwrap_or('0')
+            }).collect()
+        };
+        Self { juego: texto(0), voz: texto(1) }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Ficha {
     pub juego: String,
     #[serde(default)]
@@ -33,6 +66,8 @@ pub struct Ficha {
     pub pistas: u32,
     #[serde(default)]
     pub momentos: Vec<Marca>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub onda: Option<Onda>,
 }
 
 fn tres() -> u32 {
@@ -80,6 +115,13 @@ pub fn listar(carpeta: &Path) -> Vec<Clip> {
     }
     clips.sort_by(|a, b| b.fecha.cmp(&a.fecha).then_with(|| b.ruta.cmp(&a.ruta)));
     clips
+}
+
+/// Archivos temporales que quedaron de una edición interrumpida.
+pub fn a_medias(carpeta: &Path) -> Vec<PathBuf> {
+    let carpetas = std::fs::read_dir(carpeta).into_iter().flatten().flatten().filter(|c| c.file_name() != PAPELERA);
+    let archivos = carpetas.flat_map(|c| std::fs::read_dir(c.path()).into_iter().flatten().flatten());
+    archivos.map(|a| a.path()).filter(|r| r.to_string_lossy().ends_with(".parcial.mp4")).collect()
 }
 
 /// Comprueba que la ruta sea un clip de la biblioteca (`carpeta/juego/clip.mp4`) y nada más.
@@ -166,6 +208,9 @@ mod pruebas {
         let (d, clip) = preparar("ciclo");
         std::fs::write(d.join("VALORANT").join("sin ficha.mp4"), b"x").unwrap();
         cambiar(&d, &clip, Some("  Clutch ".into()), Some(true)).unwrap();
+        let parcial = d.join("VALORANT").join("x edit.parcial.mp4");
+        std::fs::write(&parcial, b"x").unwrap();
+        assert_eq!(a_medias(&d), [parcial]);
         let l = listar(&d);
         assert_eq!(l.len(), 1);
         assert_eq!((l[0].ficha.titulo.as_str(), l[0].ficha.fijado, l[0].ficha.pistas), ("Clutch", true, 3));
@@ -178,6 +223,16 @@ mod pruebas {
         recuperar(&d, &clip).unwrap();
         assert_eq!(listar(&d).len(), 1);
         std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn dibuja_la_onda() {
+        let o = Onda::dibujar(24.0, (0..240).map(|i| (i as f64 / 10.0, if i < 120 { 0.0 } else { -60.0 }, -30.0)));
+        assert_eq!((o.juego.len(), &o.juego[..2], &o.juego[238..]), (240, "zz", "00"));
+        assert!(o.voz.chars().all(|c| c == 'h'));
+        // Diez mediciones para 240 puntos no dejan huecos.
+        let o = Onda::dibujar(1.0, (0..10).map(|i| (i as f64 / 10.0, -30.0, -90.0)));
+        assert!(o.juego.chars().all(|c| c == 'h'));
     }
 
     #[test]

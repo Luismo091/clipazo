@@ -2,25 +2,30 @@ import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { api } from './api';
 import { AjustesVista } from './AjustesVista';
 import { Biblioteca } from './Biblioteca';
+import type { Que, Tarea } from './Compartir';
 import { alInstante, conTransicion } from './efectos';
 import { Editor } from './Editor';
 import { Icono } from './Iconos';
 import { Luz } from './Luz';
 import type { Ajustes, Clip, Estado } from './tipos';
-import { nombre, num, tiempo } from './util';
+import { nombre, num, peso, tiempo } from './util';
 
 type Vista = 'biblioteca' | 'editor' | 'ajustes';
-type Aviso = { texto: string; malo?: boolean; boton?: string; accion?: () => void };
+type Aviso = { texto: string; malo?: boolean; botones?: [string, () => void][] };
 
 export function App() {
   const [vista, setVista] = useState<Vista>('biblioteca');
   const [ajustes, setAjustes] = useState<Ajustes>();
-  const [carpeta, setCarpeta] = useState('');
+  const [inicio, setInicio] = useState<Awaited<ReturnType<typeof api.inicio>>>();
+  const [tarea, setTarea] = useState<Tarea>();
   const [clips, setClips] = useState<Clip[]>();
   const [abierto, setAbierto] = useState<string>();
   const [estado, setEstado] = useState<Estado>();
   const [aviso, setAviso] = useState<Aviso>();
   const [guardados, setGuardados] = useState(0);
+  // Los avisos llegan por fuera de Preact y necesitan los ajustes del momento.
+  const vigentes = useRef<Ajustes>(undefined);
+  vigentes.current = ajustes;
   const espera = useRef<number>(undefined);
   const cierre = useRef<number>(undefined);
 
@@ -38,6 +43,29 @@ export function App() {
     alInstante(() => setAbierto(ruta));
     conTransicion(() => setVista('editor'));
   };
+  const compartir = async (c: Pick<Clip, 'ruta' | 'segundos' | 'bytes'>, que: Que) => {
+    const limite = vigentes.current?.compartir.discord_mb ?? 20;
+    const mostrar = (ruta: string): [string, () => void] => ['Mostrar en carpeta', () => void api.mostrarArchivo(ruta).catch(fallo)];
+    const mb = c.bytes / 1e6;
+    const cabe = mb < limite * 0.95;
+    setTarea({ ruta: c.ruta, que, lista: false });
+    try {
+      if (que === 'copiar' || (que === 'discord' && cabe)) {
+        await api.copiar(c.ruta);
+        const pesa = que === 'copiar' && !cabe;
+        avisar({ texto: pesa ? `Copiado: pesa ${peso(mb)}. Discord admite ${limite} MB.` : 'Copiado. Pégalo con Ctrl+V.', botones: pesa ? [['Hacerlo liviano', () => void compartir(c, 'discord')]] : undefined });
+      } else {
+        const forma = que === 'vertical' ? 'vertical' : 'completo';
+        const r = await api.exportar(c.ruta, { ini: 0, fin: c.segundos, formato: forma, texto: '', equipo: 1, microfono: 1, max_mb: que === 'discord' ? limite : null });
+        avisar({ texto: que === 'discord' ? `Copiado y con menos de ${limite} MB. Pégalo con Ctrl+V.` : 'Versión vertical copiada. Pégala con Ctrl+V.', botones: [mostrar(r)] });
+      }
+      setTarea({ ruta: c.ruta, que, lista: true });
+      setTimeout(() => setTarea((t) => (t?.lista ? undefined : t)), 1800);
+    } catch (e) {
+      setTarea(undefined);
+      fallo(e);
+    }
+  };
   const volver = () => (vista === 'editor' ? conTransicion(() => setVista('biblioteca')) : setVista('biblioteca'));
 
   useEffect(() => {
@@ -45,7 +73,7 @@ export function App() {
       .inicio()
       .then((i) => {
         setAjustes(i.ajustes);
-        setCarpeta(i.carpeta);
+        setInicio(i);
         if (i.aviso) avisar({ texto: i.aviso, malo: true });
       })
       .catch(fallo);
@@ -54,9 +82,9 @@ export function App() {
       if (e.tipo === 'error') fallo(e.dato);
       if (e.tipo === 'edit') avisar({ texto: 'Hay un edit nuevo en tu biblioteca.' });
       if (e.tipo === 'clip') {
-        const { automatico, segundos, tardo_ms, ruta } = e.dato;
+        const { automatico, segundos, tardo_ms, ruta, bytes, copiado } = e.dato;
         setGuardados((n) => n + 1);
-        avisar({ texto: `${automatico ? 'Jugada guardada' : 'Clip guardado'}: ${tiempo(Math.round(segundos))} en ${num(tardo_ms)} ms.`, boton: 'Abrir', accion: () => abrir(ruta) });
+        avisar({ texto: `${automatico ? 'Jugada guardada' : 'Clip guardado'}: ${tiempo(Math.round(segundos))} en ${num(tardo_ms)} ms.${copiado ? ' Ya está en el portapapeles.' : ''}`, botones: [['Para Discord', () => void compartir({ ruta, segundos, bytes }, 'discord')], ['Abrir', () => abrir(ruta)]] });
       }
       if (e.tipo === 'clip' || e.tipo === 'edit') void cargar();
     });
@@ -111,11 +139,10 @@ export function App() {
       await api.tirar(c.ruta);
       avisar({
         texto: `Eliminaste “${nombre(c)}”.`,
-        boton: 'Deshacer',
-        accion: () => {
+        botones: [['Deshacer', () => {
           setAviso(undefined);
           api.recuperar(c.ruta).then(cargar).catch(fallo);
-        },
+        }]],
       });
     } catch (e) {
       fallo(e);
@@ -155,7 +182,7 @@ export function App() {
       {aviso && (
         <div key={aviso.texto} class={`aviso ${aviso.malo ? 'malo' : ''}`} role={aviso.malo ? 'alert' : 'status'}>
           <span class="crece">{aviso.texto}</span>
-          {aviso.boton && <button class="borde" onClick={aviso.accion}>{aviso.boton}</button>}
+          {aviso.botones?.map(([t, hacer]) => <button key={t} class="borde" onClick={hacer}>{t}</button>)}
           <button class="icono" aria-label="Cerrar aviso" onClick={() => setAviso(undefined)}><Icono de="cerrar" /></button>
         </div>
       )}
@@ -171,6 +198,10 @@ export function App() {
           guardar={(s) => void api.guardar(s).catch(fallo)}
           abrir={(c) => abrir(c.ruta)}
           editarClip={editarClip}
+          tarea={tarea}
+          compartir={(c, que) => void compartir(c, que)}
+          mostrar={(c) => void api.mostrarArchivo(c.ruta).catch(fallo)}
+          borrar={(c) => void borrar(c)}
         />
       )}
       {vista === 'editor' && clip && (
@@ -181,7 +212,11 @@ export function App() {
           editarClip={editarClip}
           borrar={() => void borrar(clip)}
           fallo={fallo}
-          exportado={(ruta) => avisar({ texto: 'Exportado y copiado. Pégalo con Ctrl+V en Discord, WhatsApp o donde quieras.', boton: 'Mostrar en carpeta', accion: () => void api.mostrarArchivo(ruta).catch(fallo) })}
+          exportado={(ruta) => avisar({ texto: 'Exportado y copiado. Pégalo con Ctrl+V en Discord, WhatsApp o donde quieras.', botones: [['Mostrar en carpeta', () => void api.mostrarArchivo(ruta).catch(fallo)]] })}
+          limite={ajustes.compartir.discord_mb}
+          tarea={tarea}
+          compartir={(c, que) => void compartir(c, que)}
+          analizado={(ruta, d) => setClips((l) => l?.map((c) => (c.ruta === ruta ? { ...c, momentos: d.momentos, onda: d.onda } : c)))}
           abrirEdit={async (ruta) => {
             await cargar();
             setAbierto(ruta);
@@ -189,7 +224,7 @@ export function App() {
         />
       )}
       {vista === 'ajustes' && (
-        <AjustesVista ajustes={ajustes} estado={estado} cambiar={cambiar} clips={clips ?? []} carpeta={carpeta} abrirCarpeta={() => void api.abrirCarpeta().catch(fallo)} probarAviso={() => void api.probarAviso(ajustes.sonido.aviso).catch(fallo)} />
+        <AjustesVista ajustes={ajustes} estado={estado} cambiar={cambiar} clips={clips ?? []} inicio={inicio} abrirCarpeta={() => void api.abrirCarpeta().catch(fallo)} probarAviso={() => void api.probarAviso(ajustes.sonido.aviso).catch(fallo)} />
       )}
     </div>
   );

@@ -4,10 +4,9 @@ use crate::codificador::Aac;
 use crate::sesion::Cintas;
 use crate::ventanas::{ahora, iniciar_com};
 use anyhow::{Context, Result};
-use clipazo_nucleo::ajustes::Automatico;
-use clipazo_nucleo::audio::{a_estereo, a_muestras, de_muestras, mezclar, nivel_db, Fuente, Marcas, Muestra, BLOQUE, HZ};
+use clipazo_nucleo::audio::{a_estereo, a_muestras, de_muestras, mezclar, Fuente, Marcas, Muestra, BLOQUE, HZ};
 use clipazo_nucleo::cinta::{Datos, Paquete};
-use clipazo_nucleo::detector::{Momento, Reaccion};
+use clipazo_nucleo::detector::{Momento, Oido, Perfil};
 use clipazo_nucleo::SEGUNDO;
 use std::mem::ManuallyDrop;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -42,7 +41,7 @@ pub fn iniciar(
     parar: Arc<AtomicBool>,
     cintas: Arc<Mutex<Cintas>>,
     microfono: bool,
-    auto: Automatico,
+    voz: Arc<Mutex<Perfil>>,
     momentos: Sender<Momento>,
 ) -> Result<Vec<JoinHandle<()>>> {
     let (tx, rx) = channel();
@@ -64,7 +63,7 @@ pub fn iniciar(
     drop(tx);
     hilos.push(std::thread::Builder::new().name("mezcla".into()).spawn(move || {
         iniciar_com();
-        if let Err(e) = mezclador(&parar, rx, microfono, &cintas, &auto, &momentos) {
+        if let Err(e) = mezclador(&parar, rx, microfono, &cintas, &voz, &momentos) {
             cintas.lock().unwrap().fallo = Some(format!("sonido: {e:#}"));
         }
     })?);
@@ -234,7 +233,7 @@ fn mezclador(
     rx: Receiver<Trozo>,
     microfono: bool,
     cintas: &Mutex<Cintas>,
-    auto: &Automatico,
+    conocida: &Mutex<Perfil>,
     momentos: &Sender<Momento>,
 ) -> Result<()> {
     let mut pistas = [Aac::abrir()?, Aac::abrir()?, Aac::abrir()?];
@@ -242,8 +241,7 @@ fn mezclador(
     cintas.lock().unwrap().config_aac = pistas[0].config.clone();
     let inicio = ahora();
     let (mut equipo, mut micro) = (Fuente::nueva(inicio), Fuente::nueva(inicio));
-    let mut voz = Reaccion::voz(auto.sensibilidad);
-    let mut juego = Reaccion::juego(auto.sensibilidad);
+    let mut oido = Oido::nuevo(*conocida.lock().unwrap());
     let (mut oido_voz, mut oido_juego) = (Vec::new(), Vec::new());
     let mut n = 0i64;
 
@@ -284,15 +282,18 @@ fn mezclador(
             oido_voz.extend(m);
             oido_juego.extend(e);
             if oido_voz.len() >= BLOQUE * MEDICION {
-                let (db_voz, db_juego) = (nivel_db(&oido_voz), nivel_db(&oido_juego));
-                cintas.lock().unwrap().anotar_nivel(pts, db_voz.max(db_juego));
-                let hallados = [
-                    (auto.activo && auto.voz).then(|| voz.medir(pts, db_voz)).flatten(),
-                    (auto.activo && auto.juego).then(|| juego.medir(pts, db_juego)).flatten(),
-                ];
-                for h in hallados.into_iter().flatten() {
-                    let _ = momentos.send(h);
+                let (nivel, hallados) = oido.oir(pts, &oido_juego, &oido_voz);
+                *conocida.lock().unwrap() = oido.voz.perfil;
+                let mut c = cintas.lock().unwrap();
+                c.anotar_nivel(nivel);
+                // Una llamada con el juego minimizado no es una jugada.
+                if c.al_frente {
+                    for m in hallados {
+                        c.anotar_momento(m);
+                        let _ = momentos.send(m);
+                    }
                 }
+                drop(c);
                 oido_voz.clear();
                 oido_juego.clear();
             }

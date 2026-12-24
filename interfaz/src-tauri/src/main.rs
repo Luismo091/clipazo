@@ -3,11 +3,12 @@
 
 use clipazo_motor::aviso::sonar;
 use clipazo_motor::servicio::{Estado, Servicio};
-use clipazo_motor::{carpeta, editor, escribir_ajustes, leer_ajustes, portapapeles, preservar_ajustes};
+use clipazo_motor::{carpeta, editor, escribir_ajustes, leer_ajustes, leer_voz, portapapeles, preservar_ajustes, ventanas};
 use clipazo_nucleo::ajustes::Ajustes;
 use clipazo_nucleo::aviso::Aviso;
-use clipazo_nucleo::biblioteca::{self, Clip};
+use clipazo_nucleo::biblioteca::{self, Clip, Ficha};
 use clipazo_nucleo::exportar::Pedido;
+use clipazo_nucleo::juegos::{ejecutable, reconocer, Reglas};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -18,7 +19,7 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
     COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
 };
 use windows_core::{h, Interface, HSTRING};
-use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
 const VENTANA: &str = "principal";
 
@@ -46,13 +47,22 @@ struct Inicio {
     ajustes: Ajustes,
     carpeta: PathBuf,
     aviso: Option<String>,
+    version: &'static str,
+    /// Alto y ritmo de la mejor pantalla conectada.
+    pantalla: (u32, u32),
 }
 
 #[tauri::command]
 fn inicio(app: State<Aplicacion>) -> Inicio {
     // En una línea aparte: el candado debe soltarse antes de pedir la carpeta.
     let ajustes = app.ajustes.lock().unwrap().clone();
-    Inicio { carpeta: carpeta(&ajustes), ajustes, aviso: app.aviso.clone() }
+    Inicio {
+        carpeta: carpeta(&ajustes),
+        ajustes,
+        aviso: app.aviso.clone(),
+        version: env!("CARGO_PKG_VERSION"),
+        pantalla: ventanas::pantalla(),
+    }
 }
 
 #[tauri::command]
@@ -99,14 +109,49 @@ fn recuperar(app: State<Aplicacion>, ruta: PathBuf) -> R<()> {
 
 /// Exporta y deja el archivo en el portapapeles, listo para pegar en un chat.
 #[tauri::command(async)]
-fn exportar(app: State<Aplicacion>, ventana: WebviewWindow, ruta: PathBuf, pedido: Pedido) -> R<PathBuf> {
+fn exportar(app: State<Aplicacion>, ruta: PathBuf, pedido: Pedido) -> R<PathBuf> {
     let base = app.carpeta();
     biblioteca::validar(&base, &ruta).map_err(texto)?;
     let salida = editor::exportar(&ruta, pedido, &base.join("Exportados")).map_err(texto)?;
-    let dueno = ventana.hwnd().map_err(texto)?.0 as isize;
-    portapapeles::copiar_archivo(&salida, dueno)
+    portapapeles::copiar_archivo(&salida)
         .map_err(|e| format!("El clip quedó en {}, pero no se pudo copiar: {e:#}", salida.display()))?;
     Ok(salida)
+}
+
+/// Copia el clip tal como está: no hay nada que esperar.
+#[tauri::command(async)]
+fn copiar(app: State<Aplicacion>, ruta: PathBuf) -> R<()> {
+    biblioteca::validar(&app.carpeta(), &ruta).map_err(texto)?;
+    portapapeles::copiar_archivo(&ruta).map_err(texto)
+}
+
+/// Busca reacciones en un clip guardado antes de que existiera su línea de sonido.
+#[tauri::command(async)]
+fn analizar(app: State<Aplicacion>, ruta: PathBuf) -> R<Ficha> {
+    biblioteca::validar(&app.carpeta(), &ruta).map_err(texto)?;
+    editor::analizar(&ruta, leer_voz()).map_err(texto)
+}
+
+#[derive(Serialize)]
+struct Programa {
+    exe: String,
+    titulo: String,
+    juego: Option<String>,
+}
+
+/// Lo que está abierto ahora, para agregar un juego que no se reconoció solo.
+#[tauri::command(async)]
+fn programas(app: State<Aplicacion>) -> Vec<Programa> {
+    let c = app.ajustes.lock().unwrap().captura.clone();
+    let reglas = Reglas { agregados: &c.juegos, ignorados: &c.ignorados, detectar: c.detectar };
+    ventanas::abiertos()
+        .into_iter()
+        .map(|(ruta, titulo)| {
+            let p = reconocer(&ruta, &reglas, || ventanas::windows_dice_juego(&ruta), || ventanas::titulo_de(&ruta));
+            Programa { exe: ejecutable(&ruta).into(), titulo, juego: p.map(|p| p.nombre) }
+        })
+        .filter(|p| !["clipazo.exe", "explorer.exe", "applicationframehost.exe", "textinputhost.exe"].contains(&p.exe.to_lowercase().as_str()))
+        .collect()
 }
 
 #[tauri::command(async)]
@@ -189,6 +234,14 @@ fn mostrar(app: &AppHandle) {
     });
 }
 
+/// Un edit interrumpido, por apagar el PC por ejemplo, deja un archivo a medias que nadie ve.
+fn limpiar(app: &AppHandle) {
+    let sobras = biblioteca::a_medias(&app.state::<Aplicacion>().carpeta());
+    if !sobras.is_empty() {
+        let _ = trash::delete_all(sobras);
+    }
+}
+
 /// Lo eliminado va a la Papelera de Windows: todavía se puede recuperar desde ahí.
 fn vaciar(app: &AppHandle) {
     let p = biblioteca::papelera(&app.state::<Aplicacion>().carpeta());
@@ -215,6 +268,9 @@ fn main() {
             recuperar,
             exportar,
             crear_edit,
+            copiar,
+            analizar,
+            programas,
             abrir_carpeta,
             poner_miniatura,
             probar_aviso,
@@ -244,6 +300,7 @@ fn main() {
             })?;
             app.manage(Aplicacion { motor, ajustes: Mutex::new(ajustes), aviso });
             vaciar(app.handle());
+            limpiar(app.handle());
 
             let abrir = MenuItem::with_id(app, "abrir", "Abrir Clipazo", true, None::<&str>)?;
             let salir = MenuItem::with_id(app, "salir", "Salir y dejar de grabar", true, None::<&str>)?;

@@ -9,6 +9,11 @@ export const fino = (s: number) => {
 export const peso = (mb: number) => (mb >= 1000 ? `${num(mb / 1000, 1)} GB` : `${num(mb, mb < 10 ? 1 : 0)} MB`);
 export const tiempo = (s: number) => (s < 60 ? `${s} s` : `${s % 60 ? reloj(s) : s / 60} min`);
 export const limitar = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
+/** Lo que hiciste tú: tus gritos y tus marcas. Si no hay, lo más fuerte del juego. */
+export const deTuVoz = (c: Clip) => {
+  const tuyos = c.momentos.filter((m) => m.tipo !== 'juego');
+  return tuyos.length ? tuyos : c.momentos;
+};
 export const nombre = (c: Clip) => c.titulo || `Clip de ${c.juego}`;
 export const hora = (ms: number) => new Date(ms).toLocaleTimeString('es-CO', { hour: 'numeric', minute: '2-digit' });
 
@@ -36,8 +41,8 @@ export type Calidad = keyof typeof CALIDAD;
 export const CALIDADES = Object.keys(CALIDAD) as Calidad[];
 
 export function mbpsDe(c: Calidad, alto: number, fps: number) {
-  const f = fps >= 120 ? 1.5 : fps >= 60 ? 1 : 0.65;
-  return Math.max(2, Math.round(CALIDAD[c] * f * (alto >= 1080 ? 1 : 0.5)));
+  // Más cuadros o más puntos se parecen entre sí, así que el peso crece menos que ellos.
+  return limitar(Math.round(CALIDAD[c] * (fps / 60) ** 0.6 * (alto / 1080) ** 1.5), 2, 200);
 }
 
 /** La calidad que mejor describe los Mbps elegidos. */

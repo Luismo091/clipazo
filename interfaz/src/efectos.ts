@@ -48,5 +48,6 @@ export const sinMovimiento = () => matchMedia('(prefers-reduced-motion: reduce)'
 /** La tarjeta se convierte en el editor en vez de saltar de una pantalla a otra. */
 export function conTransicion(cambio: () => void) {
   if (!document.startViewTransition || sinMovimiento()) return cambio();
-  document.startViewTransition(() => alInstante(cambio));
+  // Con la ventana oculta el navegador la cancela, pero el cambio igual se hace.
+  document.startViewTransition(() => alInstante(cambio)).ready.catch(() => {});
 }
