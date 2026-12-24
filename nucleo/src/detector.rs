@@ -5,6 +5,7 @@
 //! al gritar suben los agudos. Todo se compara con lo habitual de esa misma persona.
 
 use crate::audio::{nivel_db, Muestra};
+use crate::emocion::{reconocer, tono, Eco, Emocion, VISTAZO};
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 
@@ -25,6 +26,8 @@ pub struct Momento {
     pub tipo: Tipo,
     /// De 0 a 1.
     pub fuerza: f32,
+    /// Qué fue, si lo hizo la voz.
+    pub emocion: Option<Emocion>,
 }
 
 /// Mediciones por segundo: cuatro bloques de AAC cada una.
@@ -65,6 +68,9 @@ impl Habitual {
 pub struct Perfil {
     volumen: Habitual,
     brillo: Habitual,
+    /// En semitonos. Los perfiles anteriores no lo traen.
+    #[serde(default)]
+    tono: Habitual,
 }
 
 impl Perfil {
@@ -76,6 +82,11 @@ impl Perfil {
     /// De 0 a 1. Hasta llegar a 1 no se avisa ninguna reacción.
     pub fn conocida(&self) -> f32 {
         (self.volumen.vistas / Self::CONOCIDA).min(1.0)
+    }
+
+    /// El tono con el que habla, cuando ya se oyó unos segundos.
+    pub fn tono(&self) -> Option<f32> {
+        (self.tono.vistas > 3.0 * POR_SEGUNDO).then_some(self.tono.media)
     }
 }
 
@@ -138,7 +149,11 @@ impl Voz {
         }
         self.activa = None;
         self.seguidas = 0;
-        Some(Momento { pts: inicio, tipo: Tipo::Voz, fuerza: fuerza(maximo) })
+        Some(Momento { pts: inicio, tipo: Tipo::Voz, fuerza: fuerza(maximo), emocion: None })
+    }
+
+    fn hay_voz(&self) -> bool {
+        self.ultimas.back().is_some_and(Option::is_some)
     }
 
     fn puntuar(&mut self, hay_voz: bool) -> f32 {
@@ -198,7 +213,7 @@ impl Accion {
         // Un tiroteo entero es un solo momento.
         let nuevo = self.calma > (3.0 * POR_SEGUNDO) as u8;
         self.calma = 0;
-        nuevo.then(|| Momento { pts, tipo: Tipo::Juego, fuerza: (0.3 + 0.35 * (puntos - 1.6)).clamp(0.3, 1.0) })
+        nuevo.then(|| Momento { pts, tipo: Tipo::Juego, fuerza: (0.3 + 0.35 * (puntos - 1.6)).clamp(0.3, 1.0), emocion: None })
     }
 }
 
@@ -214,17 +229,72 @@ pub struct Nivel {
 pub struct Oido {
     pub voz: Voz,
     accion: Accion,
+    eco: Eco,
+    frase: Option<Frase>,
+    callado: u8,
 }
+
+struct Frase {
+    inicio: i64,
+    /// Lo más fuerte que sonó, en decibeles.
+    tope: f32,
+    /// Ya salió como reacción.
+    contada: bool,
+}
+
+/// Una risa o un susto que no llegaron a gritos: se dibujan, pero solo guardan un clip junto a la acción.
+const SUAVE: f32 = 0.45;
 
 impl Oido {
     pub fn nuevo(perfil: Perfil) -> Self {
-        Self { voz: Voz::nueva(perfil), accion: Accion::default() }
+        Self { voz: Voz::nueva(perfil), accion: Accion::default(), eco: Eco::default(), frase: None, callado: 0 }
     }
 
     pub fn oir(&mut self, pts: i64, equipo: &[Muestra], micro: &[Muestra]) -> (Nivel, Vec<Momento>) {
         let nivel = Nivel { pts, voz: nivel_db(micro), juego: nivel_db(equipo) };
-        let voz = self.voz.medir(pts, nivel.voz, brillo(micro));
+        self.eco.oir(micro);
+        let fuerte = self.voz.medir(pts, nivel.voz, brillo(micro));
+        let hay_voz = self.voz.hay_voz();
+        if hay_voz {
+            if let Some(t) = tono(&self.eco.ultimos(VISTAZO)) {
+                let peso = if self.voz.activa.is_some() { 0.1 } else { 1.0 };
+                self.voz.perfil.tono.aprender(t, Perfil::MEMORIA, peso);
+            }
+        }
+        let suave = self.seguir_frase(&nivel, hay_voz, fuerte.is_some());
+        let voz = fuerte.and_then(|m| Some(Momento { emocion: Some(self.que_fue(m.pts, pts)?), ..m })).or(suave);
         (nivel, voz.into_iter().chain(self.accion.medir(pts, nivel.juego)).collect())
+    }
+
+    /// Nada si lo que sonó no era una voz.
+    fn que_fue(&self, desde: i64, hasta: i64) -> Option<Emocion> {
+        let segundos = crate::a_segundos(hasta - desde) + 0.4;
+        reconocer(&self.eco.ultimos((segundos * crate::emocion::HZ as f64) as usize), self.voz.perfil.tono())
+    }
+
+    /// Al terminar cada frase busca lo que el volumen y el brillo no alcanzaron a decir.
+    fn seguir_frase(&mut self, n: &Nivel, hay_voz: bool, conto: bool) -> Option<Momento> {
+        self.callado = if hay_voz { 0 } else { self.callado.saturating_add(1) };
+        if hay_voz && self.frase.is_none() {
+            self.frase = Some(Frase { inicio: n.pts, tope: n.voz, contada: false });
+        }
+        let f = self.frase.as_mut()?;
+        f.tope = f.tope.max(n.voz);
+        f.contada |= conto || self.voz.activa.is_some();
+        if self.callado < 4 && n.pts - f.inicio < 4 * crate::SEGUNDO {
+            return None;
+        }
+        let f = self.frase.take().filter(|f| !f.contada && self.voz.perfil.conocida() >= 1.0)?;
+        // Las sílabas más fuertes pasan un poco del promedio aunque nadie grite.
+        let alza = self.voz.perfil.volumen.lejos(f.tope - 3.0, 2.0);
+        let emocion = self.que_fue(f.inicio, n.pts)?;
+        let fuerza = match emocion {
+            Emocion::Risa => fuerza(alza).min(SUAVE),
+            Emocion::Sorpresa if alza > 0.5 => fuerza(alza).min(SUAVE),
+            Emocion::Grito if alza > 2.0 => fuerza(alza),
+            _ => return None,
+        };
+        Some(Momento { pts: f.inicio, tipo: Tipo::Voz, fuerza, emocion: Some(emocion) })
     }
 }
 
@@ -451,6 +521,48 @@ mod pruebas {
         assert!(e.hubo[0].fuerza > 0.8, "{:?}", e.hubo);
     }
 
+    /// Sonido de verdad a 48 kHz: armónicos con ese tono, o ruido si es cero.
+    fn sonido(segundos: f32, hz: f32, db: f32, volumen: impl Fn(f32) -> f32) -> Vec<Muestra> {
+        let mut dado = Dado(5);
+        (0..(segundos * 48_000.0) as usize)
+            .map(|i| {
+                let t = i as f32 / 48_000.0;
+                let v = if hz == 0.0 { 2.0 * dado.parejo() - 1.0 } else { (1..=8).map(|k| (std::f32::consts::TAU * hz * k as f32 * t).sin() / k as f32).sum() };
+                [v * volumen(t) * 10f32.powf(db / 20.0); 2]
+            })
+            .collect()
+    }
+
+    /// Oye varios sonidos seguidos con un segundo de silencio entre ellos.
+    fn reacciones(oido: &mut Oido, sonidos: &[Vec<Muestra>]) -> Vec<Momento> {
+        let todo: Vec<Muestra> = sonidos.iter().flat_map(|s| s.iter().copied().chain(vec![[0.0; 2]; 96_000])).collect();
+        todo.chunks(4096).enumerate().flat_map(|(i, c)| oido.oir(i as i64 * PASO, &[], c).1).collect()
+    }
+
+    #[test]
+    fn dice_que_fue_cada_reaccion() {
+        let silabas = |t: f32| if t % 0.31 < 0.2 { 1.0 } else { 0.15 };
+        let risa = |t: f32| if t % 0.2 < 0.09 { 1.0 } else { 0.0 };
+        let mut o = Oido::nuevo(Perfil::default());
+        assert!(reacciones(&mut o, &[sonido(20.0, 120.0, -26.0, silabas)]).is_empty());
+        assert!((o.voz.perfil.tono().unwrap() - 13.5).abs() < 1.0);
+        let r = reacciones(&mut o, &[sonido(1.5, 0.0, -6.0, |_| 1.0), sonido(1.4, 260.0, -12.0, |_| 1.0), sonido(1.6, 250.0, -27.0, risa)]);
+        let r: Vec<_> = r.iter().map(|m| (m.emocion, m.fuerza > SUAVE)).collect();
+        // El soplido no cuenta, el grito vale un clip y la risa normal solo se dibuja.
+        assert_eq!(r, [(Some(Emocion::Grito), true), (Some(Emocion::Risa), false)]);
+    }
+
+    #[test]
+    #[ignore = "mide tiempo"]
+    fn oir_cuesta_microsegundos() {
+        let x = sonido(60.0, 150.0, -26.0, |t| if t % 0.3 < 0.2 && t % 4.0 < 3.0 { 1.0 } else { 0.05 });
+        let (mut o, reloj) = (Oido::nuevo(Perfil::default()), std::time::Instant::now());
+        x.chunks(4096).enumerate().for_each(|(i, c)| drop(o.oir(i as i64 * PASO, c, c)));
+        let cada = reloj.elapsed().as_micros() as f32 / (60.0 * POR_SEGUNDO);
+        println!("{cada:.1} µs por medición, {:.3} % de un núcleo", cada * POR_SEGUNDO / 1e4);
+        assert!(cada < 3000.0);
+    }
+
     #[test]
     fn un_tiroteo_es_un_solo_momento() {
         let (mut a, mut d, mut hubo) = (Accion::default(), Dado(3), vec![]);
@@ -463,7 +575,7 @@ mod pruebas {
     }
 
     fn grito(t: i64, fuerza: f32) -> Momento {
-        Momento { pts: t * SEGUNDO, tipo: Tipo::Voz, fuerza }
+        Momento { pts: t * SEGUNDO, tipo: Tipo::Voz, fuerza, emocion: None }
     }
 
     const NORMAL: Criterio = Criterio { voz: true, juego: false, sensibilidad: 0.5 };
@@ -485,7 +597,7 @@ mod pruebas {
     fn la_accion_del_juego_ayuda_a_decidir() {
         let mut a = Automatico::nuevo(0, SEGUNDO, 90 * SEGUNDO);
         assert!(!a.oir(grito(100, 0.48), &NORMAL));
-        a.oir(Momento { pts: 197 * SEGUNDO, tipo: Tipo::Juego, fuerza: 0.6 }, &NORMAL);
+        a.oir(Momento { pts: 197 * SEGUNDO, tipo: Tipo::Juego, fuerza: 0.6, emocion: None }, &NORMAL);
         assert!(a.oir(grito(200, 0.48), &NORMAL));
         assert!(!a.oir(grito(300, 1.0), &Criterio { voz: false, ..NORMAL }));
     }

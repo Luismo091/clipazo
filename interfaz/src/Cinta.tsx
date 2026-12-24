@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { Marca, MOMENTO, Visto } from './Iconos';
+import { decir, Marca, Visto } from './Iconos';
 import { Segmento } from './Controles';
 import { quieta, sinMovimiento } from './efectos';
 import { Juego } from './Juego';
@@ -86,7 +86,7 @@ export function Cinta({ estado, ajustes, logo, guardados, cambiar, guardar }: Pr
           <b />
           <div class="vistas" ref={marcas}>
             {viva && estado.momentos.filter((m) => m.hace <= memoria).map((m) => (
-              <span key={m.id} class={`m-${m.tipo}`} title={MOMENTO[m.tipo][0]} style={{ left: `${(1 - m.hace / memoria) * 100}%`, '--f': m.fuerza }}>{m.tipo !== 'juego' && <Marca tipo={m.tipo} lado={22} />}</span>
+              <span key={m.id} class={`m-${m.tipo} e-${m.emocion ?? m.tipo}`} title={decir(m)} style={{ left: `${(1 - m.hace / memoria) * 100}%`, '--f': m.fuerza }}>{m.tipo !== 'juego' && <Marca tipo={m.tipo} emocion={m.emocion} lado={24} />}</span>
             ))}
           </div>
         </div>

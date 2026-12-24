@@ -10,6 +10,7 @@ use clipazo_motor::{
 use clipazo_nucleo::ajustes::Ajustes;
 use clipazo_nucleo::aviso::Aviso;
 use clipazo_nucleo::biblioteca::{self, Clip, Ficha};
+use clipazo_nucleo::emocion::Emocion;
 use clipazo_nucleo::exportar::Pedido;
 use clipazo_nucleo::juegos::{ejecutable, reconocer, Reglas};
 use clipazo_nucleo::placa::Signo;
@@ -138,6 +139,12 @@ fn copiar(app: State<Aplicacion>, ruta: PathBuf) -> R<()> {
 fn analizar(app: State<Aplicacion>, ruta: PathBuf) -> R<Ficha> {
     biblioteca::validar(&app.carpeta(), &ruta).map_err(texto)?;
     editor::analizar(&ruta, leer_voz()).map_err(texto)
+}
+
+/// Cambia la emoción de un momento o, sin emoción, lo quita.
+#[tauri::command(async)]
+fn corregir(app: State<Aplicacion>, ruta: PathBuf, t: f64, emocion: Option<Emocion>) -> R<Ficha> {
+    biblioteca::corregir(&app.carpeta(), &ruta, t, emocion).map_err(texto)
 }
 
 #[derive(Serialize)]
@@ -366,6 +373,7 @@ fn main() {
             crear_edit,
             copiar,
             analizar,
+            corregir,
             programas,
             abrir_carpeta,
             poner_miniatura,

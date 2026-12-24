@@ -2,6 +2,7 @@
 //! Se ejecuta con `cargo test -- --ignored` porque necesita ffmpeg instalado.
 
 use clipazo_nucleo::audio::{de_muestras, BLOQUE};
+use clipazo_nucleo::biblioteca::Marca;
 use clipazo_nucleo::cinta::Paquete;
 use clipazo_nucleo::edicion::{argumentos, planear, Entrada, Formato, Opciones};
 use clipazo_nucleo::exportar::{argumentos as exportar, cortar, renglones, tamano, Pedido};
@@ -88,11 +89,15 @@ fn el_mp4_se_reproduce_sin_errores() {
 #[test]
 #[ignore]
 fn los_edits_salen_con_la_duracion_y_el_tamano_planeados() {
+    use clipazo_nucleo::{detector::Tipo, edicion::LADO_EMOJI, emocion::Emocion};
     let d = carpeta("edit");
     let c = clip(&d);
+    std::fs::write(d.join("Risa.bgra"), vec![255; (LADO_EMOJI * LADO_EMOJI * 4) as usize]).unwrap();
     for (formato, medidas) in [(Formato::Completo, "1280,720"), (Formato::Vertical, "1080,1920"), (Formato::Cuadrado, "1080,1080")] {
-        let o = Opciones { formato, camara_lenta: true, acercar: true, bajar_juego: true, intensidad: 0.6 };
-        let plan = planear(12.0, &[(3.0, 0.6), (8.0, 1.0)], &o);
+        let emojis = Some(d.to_str().unwrap().into());
+        let o = Opciones { formato, camara_lenta: true, acercar: true, bajar_juego: true, emojis, intensidad: 0.6 };
+        let voz = |t, fuerza| Marca { t, tipo: Tipo::Voz, fuerza, emocion: Some(Emocion::Risa) };
+        let plan = planear(12.0, &[voz(3.0, 0.6), voz(8.0, 1.0)], &o);
         let salida = d.join("edit.mp4");
         let e = Entrada { archivo: c.to_str().unwrap(), ancho: 1280, alto: 720, fps: 60, pistas: 3 };
         let args = argumentos(&plan, &e, &o, salida.to_str().unwrap(), &["-c:v", "libx264", "-preset", "ultrafast"]);
@@ -100,8 +105,29 @@ fn los_edits_salen_con_la_duracion_y_el_tamano_planeados() {
         assert_eq!(dato(&salida, "v:0", "width,height"), medidas);
         for pista in ["v:0", "a:0"] {
             let dura: f64 = dato(&salida, pista, "duration").parse().unwrap();
-            assert!((dura - plan.duracion()).abs() < 0.15, "{formato:?} {pista}: {dura} y no {}", plan.duracion());
+            assert!((dura - plan.duracion()).abs() < 0.05, "{formato:?} {pista}: {dura} y no {}", plan.duracion());
         }
+        // El dibujo de la prueba es blanco: se tiene que ver mientras dura, y no antes.
+        let lugar = if formato == Formato::Completo { "20:20:iw*0.8-10:ih*0.42-10" } else { "20:20:iw/2-10:ih*0.24-10" };
+        let brillo = |t: f64| {
+            let (t, filtro) = (t.to_string(), format!("crop={lugar},scale=1:1"));
+            let args = ["-v", "error", "-ss", &t, "-i", salida.to_str().unwrap(), "-vf", &filtro, "-frames:v", "1", "-pix_fmt", "gray", "-f", "rawvideo", "-"];
+            Command::new("ffmpeg").args(args).output().unwrap().stdout[0]
+        };
+        let t = plan.emojis[0].0;
+        assert!(brillo(t + 0.7) > 230 && brillo(t - 0.2) < 230, "{formato:?}: el emoji no se ve");
+    }
+    // Un clip más angosto que un celular también se puede recortar.
+    let angosto = d.join("angosto.mp4");
+    let filtro = ["-vf", "crop=320:720", "-map", "0", "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "copy"];
+    correr("ffmpeg", &[&["-v", "error", "-y", "-i", c.to_str().unwrap()], &filtro[..], &[angosto.to_str().unwrap()]].concat());
+    for (formato, tamano) in [(Formato::Vertical, "1080,1920"), (Formato::Cuadrado, "1080,1080")] {
+        let o = Opciones { formato, camara_lenta: false, acercar: false, bajar_juego: false, emojis: None, intensidad: 0.6 };
+        let salida = d.join("angosto edit.mp4");
+        let e = Entrada { archivo: angosto.to_str().unwrap(), ancho: 320, alto: 720, fps: 60, pistas: 3 };
+        let args = argumentos(&planear(3.0, &[], &o), &e, &o, salida.to_str().unwrap(), &["-c:v", "libx264", "-preset", "ultrafast"]);
+        correr("ffmpeg", &args.iter().map(String::as_str).collect::<Vec<_>>());
+        assert_eq!(dato(&salida, "v:0", "width,height"), tamano);
     }
     std::fs::remove_dir_all(d).unwrap();
 }

@@ -8,6 +8,7 @@ use clipazo_nucleo::ajustes::Ajustes;
 use clipazo_nucleo::biblioteca::{escribir_ficha, Ficha, Marca, Onda};
 use clipazo_nucleo::cinta::Cinta;
 use clipazo_nucleo::detector::{Momento, Nivel, Perfil, Tipo};
+use clipazo_nucleo::emocion::juntar;
 use clipazo_nucleo::mp4::{escribir, Audio, Video};
 use clipazo_nucleo::{a_segundos, SEGUNDO};
 use std::collections::VecDeque;
@@ -178,7 +179,9 @@ pub fn guardar(
         }
     };
 
-    let marcas = momentos.iter().map(|m| Marca { t: a_segundos(m.pts - base), tipo: m.tipo, fuerza: m.fuerza as f64 }).collect();
+    let mut marcas: Vec<_> =
+        momentos.iter().map(|m| Marca { t: a_segundos(m.pts - base), tipo: m.tipo, fuerza: m.fuerza as f64, emocion: m.emocion }).collect();
+    juntar(&mut marcas);
     let ficha = Ficha {
         juego: juego.into(),
         titulo: String::new(),

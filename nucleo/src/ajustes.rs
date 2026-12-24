@@ -170,6 +170,8 @@ pub struct Edicion {
     pub camara_lenta: bool,
     pub acercar: bool,
     pub bajar_juego: bool,
+    /// Pone sobre el video el emoji de cada reacción.
+    pub emojis: bool,
     pub intensidad: f32,
 }
 
@@ -207,7 +209,7 @@ impl Default for Automatico {
 impl Default for Edicion {
     fn default() -> Self {
         // Editar gasta procesador: queda para quien lo pida.
-        Self { activa: false, formato: Formato::Completo, camara_lenta: true, acercar: true, bajar_juego: true, intensidad: 0.6 }
+        Self { activa: false, formato: Formato::Completo, camara_lenta: true, acercar: true, bajar_juego: true, emojis: false, intensidad: 0.6 }
     }
 }
 

@@ -101,7 +101,7 @@ function Tarjeta({ clip: c, logo, primera, tam, conJuego, abierto, nueva, seVa, 
           {c.onda && <Onda de={c.onda} />}
           {jugada && <i class="jugada" style={jugada} />}
           <i class="avance" ref={avance} />
-          {c.momentos.map((m, i) => <span key={i} class={`m-${m.tipo}`} style={{ left: pc(m.t) }}><Marca tipo={m.tipo} lado={22} /></span>)}
+          {c.momentos.map((m, i) => <span key={i} class={`m-${m.tipo}`} style={{ left: pc(m.t) }}><Marca tipo={m.tipo} emocion={m.emocion} lado={22} /></span>)}
         </span>
       </button>
       <button class="icono fijo" aria-pressed={c.fijado} aria-label={`${c.fijado ? 'Quitar de fijados' : 'Fijar'}: ${nombre(c)}`} onClick={fijar}><Fijar on={c.fijado} /></button>

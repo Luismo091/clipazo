@@ -8,7 +8,7 @@ use clipazo_nucleo::biblioteca::{escribir_ficha, leer_ficha, Ficha, Marca, Onda}
 use clipazo_nucleo::detector::{Oido, Perfil, Tipo};
 use clipazo_nucleo::edicion::{argumentos, planear, Entrada, Opciones};
 use clipazo_nucleo::exportar::{self, Pedido};
-use clipazo_nucleo::a_segundos;
+use clipazo_nucleo::{a_segundos, emocion};
 use std::io::Read;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -20,7 +20,7 @@ const FPS: u32 = 60;
 
 /// Se prueban en orden; el último funciona en cualquier Windows.
 const CALIDAD: &[&[&str]] = &[
-    &["-c:v", "h264_nvenc", "-preset", "p5", "-rc", "vbr", "-cq", "21", "-b:v", "0"],
+    &["-c:v", "h264_nvenc", "-preset", "p4", "-rc", "vbr", "-cq", "21", "-b:v", "0"],
     &["-c:v", "h264_amf", "-quality", "quality", "-b:v", "16M"],
     &["-c:v", "h264_qsv", "-global_quality", "21"],
     &["-c:v", "h264_mf", "-b:v", "16M"],
@@ -86,18 +86,38 @@ fn terminar(salida: &Path, crear: impl FnOnce(&Path) -> Result<()>) -> Result<()
     r
 }
 
+/// Los emojis de un edit, en una carpeta temporal que se borra sola.
+struct Dibujos(PathBuf);
+
+impl Dibujos {
+    fn hacer(&self, e: emocion::Emocion) -> Result<()> {
+        std::fs::create_dir_all(&self.0)?;
+        Ok(std::fs::write(self.0.join(format!("{e:?}.bgra")), crate::emoji::dibujar(e)?)?)
+    }
+}
+
+impl Drop for Dibujos {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 /// Edit automático a partir de las reacciones.
 pub fn editar(clip: &Path, a: &Edicion, marca: &MarcaDeAgua) -> Result<PathBuf> {
     let f = leer_ficha(clip).context("no pude leer la ficha de este clip")?;
-    let momentos: Vec<(f64, f64)> = f.momentos.iter().map(|m| (m.t, m.fuerza)).collect();
+    let dibujos = Dibujos(std::env::temp_dir().join(format!("clipazo-emojis-{}-{}", std::process::id(), crate::ventanas::ahora())));
     let o = Opciones {
         formato: a.formato,
         camara_lenta: a.camara_lenta,
         acercar: a.acercar,
         bajar_juego: a.bajar_juego,
+        emojis: a.emojis.then(|| dibujos.0.to_string_lossy().into()),
         intensidad: a.intensidad.clamp(0.0, 1.0),
     };
-    let plan = planear(f.segundos, &momentos, &o);
+    let plan = planear(f.segundos, &f.momentos, &o);
+    for (_, e) in &plan.emojis {
+        dibujos.hacer(*e)?;
+    }
     let e = Entrada { fps: f.fps.min(FPS), ..entrada(clip, &f)? };
     let nombre = clip.file_stem().and_then(|n| n.to_str()).context("clip sin nombre")?;
     let salida = libre(clip.parent().context("clip sin carpeta")?, &format!("{nombre} edit"));
@@ -124,9 +144,9 @@ pub fn editar(clip: &Path, a: &Edicion, marca: &MarcaDeAgua) -> Result<PathBuf> 
 /// Mediciones de cuatro bloques, igual que al grabar.
 const PASO: usize = 4096;
 
-fn decodificar(clip: &Path, pista: u32) -> Result<Child> {
+fn decodificar(clip: &Path, pista: u32, canales: &str, hz: &str) -> Result<Child> {
     Command::new("ffmpeg")
-        .args(["-loglevel", "error", "-i", texto(clip)?, "-map", &format!("0:a:{pista}"), "-ac", "2", "-ar", "48000", "-f", "f32le", "-"])
+        .args(["-loglevel", "error", "-i", texto(clip)?, "-map", &format!("0:a:{pista}"), "-ac", canales, "-ar", hz, "-f", "f32le", "-"])
         .creation_flags(BELOW_NORMAL_PRIORITY_CLASS.0 | CREATE_NO_WINDOW.0)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -150,7 +170,7 @@ pub fn escuchar(clip: &Path, pistas: u32, perfil: Perfil) -> Result<(Vec<Marca>,
     // Si todavía no conoce la voz, primero la aprende de este mismo clip.
     for vuelta in 0..2 {
         let conocida = perfil.conocida() >= 1.0;
-        let (mut a, mut b) = (decodificar(clip, equipo)?, decodificar(clip, micro)?);
+        let (mut a, mut b) = (decodificar(clip, equipo, "2", "48000")?, decodificar(clip, micro, "2", "48000")?);
         let mut oido = Oido::nuevo(perfil);
         let (mut marcas, mut niveles, mut n, mut bytes) = (vec![], vec![], 0i64, Vec::with_capacity(PASO * 8));
         loop {
@@ -161,7 +181,7 @@ pub fn escuchar(clip: &Path, pistas: u32, perfil: Perfil) -> Result<(Vec<Marca>,
             let (nivel, hallados) = oido.oir(de_muestras(n), &e, &m);
             n += PASO as i64;
             niveles.push((a_segundos(nivel.pts), nivel.juego, if pistas >= 3 { nivel.voz } else { -100.0 }));
-            marcas.extend(hallados.iter().map(|m| Marca { t: a_segundos(m.pts).max(0.0), tipo: m.tipo, fuerza: m.fuerza as f64 }));
+            marcas.extend(hallados.iter().map(|m| Marca { t: a_segundos(m.pts).max(0.0), tipo: m.tipo, fuerza: m.fuerza as f64, emocion: m.emocion }));
         }
         let _ = (a.wait(), b.wait());
         perfil = oido.voz.perfil;
@@ -174,10 +194,36 @@ pub fn escuchar(clip: &Path, pistas: u32, perfil: Perfil) -> Result<(Vec<Marca>,
     unreachable!("la segunda vuelta siempre devuelve")
 }
 
-/// Completa la ficha de un clip anterior a la línea de tiempo con sonido.
+/// Dice qué fue cada reacción guardada antes de que existieran las emociones.
+fn sentir(clip: &Path, momentos: &mut [Marca], tono: Option<f32>) -> Result<()> {
+    let mut bytes = vec![];
+    let mut c = decodificar(clip, 2, "1", "8000")?;
+    c.stdout.take().context("ffmpeg no respondió")?.read_to_end(&mut bytes)?;
+    c.wait()?;
+    let voz: Vec<f32> = bytes.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
+    // Un perfil anterior no trae el tono: se saca de este mismo clip.
+    let tono = tono.or_else(|| emocion::habitual(&voz));
+    let punto = |t: f64| ((t.max(0.0) * emocion::HZ as f64) as usize).min(voz.len());
+    for m in momentos.iter_mut().filter(|m| sin_emocion(m)) {
+        let fue = emocion::reconocer(&voz[punto(m.t - 0.4)..punto(m.t + 4.5)], tono);
+        m.emocion = Some(fue.unwrap_or(emocion::Emocion::Otra));
+    }
+    Ok(())
+}
+
+fn sin_emocion(m: &Marca) -> bool {
+    m.tipo == Tipo::Voz && m.emocion.is_none()
+}
+
+/// Completa la ficha de un clip anterior a la línea de tiempo con sonido, o a las emociones.
 pub fn analizar(clip: &Path, perfil: Perfil) -> Result<Ficha> {
     let mut f = leer_ficha(clip).context("no pude leer la ficha de este clip")?;
     if f.onda.is_some() {
+        if f.pistas >= 3 && f.momentos.iter().any(sin_emocion) {
+            sentir(clip, &mut f.momentos, perfil.tono())?;
+            emocion::juntar(&mut f.momentos);
+            escribir_ficha(clip, &f)?;
+        }
         return Ok(f);
     }
     let (mut nuevos, niveles) = escuchar(clip, f.pistas, perfil)?;
@@ -188,6 +234,7 @@ pub fn analizar(clip: &Path, perfil: Perfil) -> Result<Ficha> {
     // Las marcas las puso el jugador: se conservan.
     momentos.extend(f.momentos.iter().filter(|m| m.tipo == Tipo::Marca).cloned());
     momentos.sort_by(|a, b| a.t.total_cmp(&b.t));
+    emocion::juntar(&mut momentos);
     (f.momentos, f.onda) = (momentos, Some(Onda::dibujar(f.segundos, niveles.into_iter())));
     escribir_ficha(clip, &f)?;
     Ok(f)
@@ -263,6 +310,36 @@ mod pruebas {
             .output()
             .unwrap();
         String::from_utf8(r.stdout).unwrap().trim().into()
+    }
+
+    /// Un clip con micrófono: habla, un grito y una risa, hechos de tonos.
+    #[test]
+    #[ignore = "necesita ffmpeg"]
+    fn escucha_emociones_en_clips_guardados() {
+        let d = std::env::temp_dir().join(format!("clipazo-prueba-voz-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let clip = d.join("Voz.mp4");
+        let tonos = |hz: u32| (1..6).map(|k| format!("sin(2*PI*{}*t)/{k}", hz * k)).collect::<Vec<_>>().join("+");
+        let voz = format!(
+            "aevalsrc='0.06*({})*lt(t,14)*lt(mod(t,0.31),0.2)+0.4*({})*between(t,17,18.4)+0.4*({})*between(t,26,27.6)*lt(mod(t,0.2),0.09)':s=48000:d=30",
+            tonos(120), tonos(260), tonos(250)
+        );
+        let a = ["-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=s=320x240:r=30:d=30", "-f", "lavfi", "-i", "anoisesrc=a=0.01:d=30", "-f", "lavfi", "-i", &voz];
+        let b = ["-map", "0", "-map", "1", "-map", "1", "-map", "2", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", texto(&clip).unwrap()];
+        ffmpeg(&a.iter().chain(&b).map(|x| x.to_string()).collect::<Vec<_>>(), None).unwrap();
+        escribir_ficha(&clip, &Ficha { segundos: 30.0, ancho: 320, alto: 240, fps: 30, pistas: 3, ..Default::default() }).unwrap();
+
+        use emocion::Emocion::{Grito, Risa};
+        let que = |f: &Ficha| f.momentos.iter().filter(|m| m.tipo == Tipo::Voz).filter_map(|m| m.emocion).collect::<Vec<_>>();
+        let mut f = analizar(&clip, Perfil::default()).unwrap();
+        assert_eq!(que(&f), [Grito, Risa]);
+        // Con la onda ya hecha solo falta decir qué fue cada una.
+        f.momentos.iter_mut().for_each(|m| m.emocion = None);
+        escribir_ficha(&clip, &f).unwrap();
+        let reloj = std::time::Instant::now();
+        assert_eq!(que(&analizar(&clip, Perfil::default()).unwrap()), [Grito, Risa]);
+        println!("poner emociones a un clip de 30 s: {:?}", reloj.elapsed());
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     /// Los botones Discord y Vertical, de punta a punta con un clip de 120 fps.

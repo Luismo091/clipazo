@@ -103,7 +103,7 @@ pub fn renglones(texto: &str, (ancho, alto): (u32, u32)) -> (Vec<String>, f32) {
 pub fn argumentos(p: &Pedido, e: &Entrada, fuente: &str, salida: &str, codificador: &[&str], kbps: Option<u32>) -> Vec<String> {
     let corte = match p.formato {
         Formato::Completo => "",
-        Formato::Vertical => "crop=trunc(ih*9/32)*2:ih,",
+        Formato::Vertical => "crop='min(iw,trunc(ih*9/32)*2)':'min(ih,trunc(iw*8/9)*2)',",
         Formato::Cuadrado => "crop='min(iw,ih)':'min(iw,ih)',",
     };
     let (ancho, alto) = tamano(p.formato, e, kbps);

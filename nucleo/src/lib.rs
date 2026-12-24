@@ -8,6 +8,7 @@ pub mod cinta;
 pub mod color;
 pub mod detector;
 pub mod edicion;
+pub mod emocion;
 pub mod exportar;
 pub mod juegos;
 pub mod marca;
