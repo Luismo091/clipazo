@@ -103,7 +103,7 @@ function Dias({ clips }: { clips: Clip[] }) {
 export function Cabeza({ g, logo, volver, verLoMejor }: { g: Galeria; logo?: Logo; volver: () => void; verLoMejor: () => void }) {
   const mejor = useMemo(() => g.clips.reduce((a, b) => (puntaje(b) > puntaje(a) ? b : a), g.clips[0]), [g]);
   return (
-    <section class="cabeza" style={{ '--jc': logo?.color, viewTransitionName: 'galeria' }}>
+    <section class="entrada-g" style={{ '--jc': logo?.color, viewTransitionName: 'galeria' }}>
       {mejor && <Foto key={mejor.ruta} clip={mejor} clase="fondo-g" />}
       <button class="icono borde" aria-label="Volver a todas las galerías" title="Volver (Esc)" onClick={volver}><Icono de="volver" /></button>
       <Escudo g={g} logo={logo} />

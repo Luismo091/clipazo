@@ -46,6 +46,7 @@ function Pieza({ clip: c, activa, pausa, mudo, avance, final }: { clip: Clip; ac
 export function Carrete({ clips, logos, cerrar, abrir }: { clips: Clip[]; logos: Record<string, Logo>; cerrar: () => void; abrir: (c: Clip) => void }) {
   const caja = useRef<HTMLDialogElement>(null);
   const barra = useRef<HTMLElement>(null);
+  const play = useRef<HTMLButtonElement>(null);
   const [i, setI] = useState(0);
   const [pausa, setPausa] = useState(false);
   const [mudo, setMudo] = useState(false);
@@ -66,7 +67,11 @@ export function Carrete({ clips, logos, cerrar, abrir }: { clips: Clip[]; logos:
   };
   const alternar = () => (acabo ? ir(0) : setPausa(!pausa));
 
-  useLayoutEffect(() => caja.current!.showModal(), []);
+  useLayoutEffect(() => {
+    caja.current!.showModal();
+    // La barra espaciadora pausa desde el principio.
+    play.current!.focus({ focusVisible: false } as FocusOptions);
+  }, []);
   useEffect(() => {
     const parar = () => setPausa(true);
     addEventListener('blur', parar);
@@ -89,7 +94,7 @@ export function Carrete({ clips, logos, cerrar, abrir }: { clips: Clip[]; logos:
       {clips.slice(i, i + 2).map((x) => (
         <Pieza key={x.ruta} clip={x} activa={x === c} pausa={pausa} mudo={mudo} avance={(v) => barra.current && (barra.current.style.transform = `scaleX(${v})`)} final={() => sigue(clips.indexOf(x))} />
       ))}
-      <button class="zona" aria-label={pausa ? 'Seguir' : 'Pausar'} onClick={alternar} />
+      <div class="zona" onClick={alternar} />
       <div class="turnos" aria-hidden="true">{clips.map((x, n) => <i key={x.ruta}>{n < i ? <b class="lleno" /> : n === i && <b key={i} ref={barra} />}</i>)}</div>
       <div class="arriba">
         <span class="meta">{logos[c.juego] && <img src={logos[c.juego].imagen} alt="" />}{c.juego}<i />{hace(c.fecha)}</span>
@@ -100,7 +105,7 @@ export function Carrete({ clips, logos, cerrar, abrir }: { clips: Clip[]; logos:
         <div class="crece" key={c.ruta}><strong>{nombre(c)}</strong><span>{i + 1} de {clips.length}</span></div>
         <button class="borde" onClick={() => abrir(c)}>Abrir clip</button>
         <button class="icono borde" aria-label="Anterior" disabled={!i} onClick={() => ir(i - 1)}><Icono de="atras" /></button>
-        {acabo ? <button class="principal" onClick={() => ir(0)}>Ver de nuevo</button> : <button class="play" aria-label={pausa ? 'Seguir' : 'Pausar'} title="Espacio" onClick={alternar}><Play corre={!pausa} /></button>}
+        <button ref={play} class={acabo ? 'principal' : 'play'} aria-label={acabo ? undefined : pausa ? 'Seguir' : 'Pausar'} title="Espacio" onClick={alternar}>{acabo ? 'Ver de nuevo' : <Play corre={!pausa} />}</button>
         <button class="icono borde" aria-label="Siguiente" disabled={ultimo} onClick={() => ir(i + 1)}><Icono de="adelante" /></button>
       </div>
     </dialog>

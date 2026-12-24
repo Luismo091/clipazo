@@ -7,7 +7,7 @@ import { Segmento } from './Controles';
 import { alInstante, aparecer, conTransicion, useAcomodo } from './efectos';
 import { Emblema } from './Emblema';
 import { useFoto } from './Foto';
-import { Cabeza, galerias, Galerias } from './Galerias';
+import { Cabeza, FIJADOS, galerias, Galerias } from './Galerias';
 import { Fijar, Icono, Marca, Play } from './Iconos';
 import { iluminar } from './Luz';
 import { mejorMomento } from './miniaturas';
@@ -44,7 +44,7 @@ interface Props {
   borrar: (c: Clip) => void;
 }
 
-function Tarjeta({ clip: c, logo, primera, grande, abierto, nueva, seVa, abrir, fijar, ...p }: Pick<Props, 'tarea' | 'compartir' | 'mostrar' | 'borrar'> & { clip: Clip; logo?: Logo; seVa: boolean; primera: boolean; grande: boolean; abierto: boolean; nueva: boolean; abrir: () => void; fijar: () => void }) {
+function Tarjeta({ clip: c, logo, primera, tam, conJuego, abierto, nueva, seVa, abrir, fijar, ...p }: Pick<Props, 'tarea' | 'compartir' | 'mostrar' | 'borrar'> & { clip: Clip; logo?: Logo; seVa: boolean; primera: boolean; tam: string; conJuego: boolean; abierto: boolean; nueva: boolean; abrir: () => void; fijar: () => void }) {
   const raiz = useRef<HTMLElement>(null);
   const imagen = useRef<HTMLImageElement>(null);
   const video = useRef<HTMLVideoElement>(null);
@@ -90,13 +90,13 @@ function Tarjeta({ clip: c, logo, primera, grande, abierto, nueva, seVa, abrir, 
   const t = deTuVoz(c).map((m) => m.t);
   const jugada = t.length ? { left: pc(Math.min(...t) - 3), right: `calc(100% - ${pc(Math.max(...t) + 3)})` } : undefined;
   return (
-    <article ref={raiz} data-ruta={c.ruta} class={`carta ${grande ? 'grande' : ''} ${nueva ? 'nueva' : ''} ${seVa ? 'se-va' : ''}`} style={{ viewTransitionName: abierto ? 'clip' : undefined, '--jc': logo?.color }} onPointerEnter={entrar} onPointerLeave={salir}>
+    <article ref={raiz} data-ruta={c.ruta} class={`carta ${tam} ${nueva ? 'nueva' : ''} ${seVa ? 'se-va' : ''}`} style={{ viewTransitionName: abierto ? 'clip' : undefined, '--jc': logo?.color }} onPointerEnter={entrar} onPointerLeave={salir}>
       {src && <img ref={imagen} src={src} alt="" loading={primera ? 'eager' : 'lazy'} decoding="async" onLoad={(e) => { aparecer(e.currentTarget); if (primera) iluminar(e.currentTarget); }} />}
       {mira && <video ref={video} class={corre ? 'corre' : ''} src={api.video(c.ruta)} muted loop preload="auto" tabIndex={-1} onPlaying={() => setCorre(true)} />}
       <button class="abrir" aria-label={`Editar ${nombre(c)}`} onClick={() => { salir(); abrir(); }}>
-        <span class="meta">{logo && <img src={logo.imagen} alt="" />}{c.juego}<i />{hace(c.fecha)}{c.automatico && <><i />Automático</>}</span>
+        <span class="meta">{conJuego && <>{logo && <img src={logo.imagen} alt="" />}{c.juego}<i /></>}{hace(c.fecha)}</span>
         <strong class="corta">{nombre(c)}</strong>
-        <span class="base"><span class="dura">{reloj(c.segundos)}</span><span class="ver"><Play /></span></span>
+        <span class="base"><span class="dura">{reloj(c.segundos)}</span>{c.automatico && <span class="dura">Automático</span>}<span class="ver"><Play /></span></span>
         <span class={`recorrido ${c.onda ? 'suena' : ''}`}>
           {c.onda && <Onda de={c.onda} />}
           {jugada && <i class="jugada" style={jugada} />}
@@ -117,11 +117,11 @@ const COMPARA: Record<Orden, (a: Clip, b: Clip) => number> = {
   mejores: (a, b) => puntaje(b) - puntaje(a) || b.fecha - a.fecha,
   largos: (a, b) => b.segundos - a.segundos,
 };
-/** De cada nueve clips, el mejor sale grande. */
+/** De cada nueve clips, el mejor sale grande: uno a la izquierda, el siguiente a la derecha. */
 const MOSAICO = 9;
 function grandes(clips: Clip[]) {
-  const s = new Set<string>();
-  for (let i = 0; i + 2 < clips.length; i += MOSAICO) s.add(clips.slice(i, i + MOSAICO).reduce((a, b) => (puntaje(b) > puntaje(a) ? b : a)).ruta);
+  const s = new Map<string, string>();
+  for (let i = 0; i + 2 < clips.length; i += MOSAICO) s.set(clips.slice(i, i + MOSAICO).reduce((a, b) => (puntaje(b) > puntaje(a) ? b : a)).ruta, (i / MOSAICO) % 2 ? 'grande derecha' : 'grande');
   return s;
 }
 /** Cuántos entran en "Lo mejor, seguido": unos dos minutos. */
@@ -215,7 +215,8 @@ export function Biblioteca(p: Props) {
         clip={c}
         logo={p.logos[c.juego]}
         primera={i === 0 && !!galeria}
-        grande={enGrande.has(c.ruta)}
+        tam={enGrande.get(c.ruta) ?? ''}
+        conJuego={!galeria || galeria === FIJADOS}
         abierto={c.ruta === p.abierto && !desdePortada}
         nueva={!!antes && !antes.has(c.ruta)}
         seVa={c.ruta === p.seVa}

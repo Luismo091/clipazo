@@ -33,11 +33,13 @@ export function puntaje(c: Clip) {
   return fuerte + Math.min(tuyos.length, 4) * 0.12 + (tuyos.length < c.momentos.length ? 0.1 : 0) + (c.fijado ? 0.6 : 0);
 }
 
-/** Los que van en la portada: buenos, recientes y no todos del mismo juego. */
+/** Los que van en la portada: el recién guardado, y luego buenos, recientes y no todos del mismo juego. */
 export function destacados(clips: Clip[], n = 5) {
   const ahora = Date.now();
   const vale = new Map(clips.filter((c) => c.ancho >= c.alto).map((c) => [c, puntaje(c) + 0.7 * Math.exp((c.fecha - ahora) / 6e8)]));
   const orden = [...vale.keys()].sort((a, b) => vale.get(b)! - vale.get(a)!);
+  const nuevo = orden.reduce<Clip | undefined>((a, c) => (c.fecha > (a?.fecha ?? ahora - 1.8e6) ? c : a), undefined);
+  if (nuevo) orden.unshift(...orden.splice(orden.indexOf(nuevo), 1));
   const lista: Clip[] = [];
   const porJuego = new Map<string, number>();
   for (const c of orden) {

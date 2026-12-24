@@ -25,7 +25,7 @@ const onda = (n: number, picos: number[]) => ({
   voz: Array.from({ length: 240 }, (_, i) => Math.round(picos.reduce((a, p) => Math.max(a, 33 - Math.abs(i / 240 - p) * 420), i % 60 < 24 ? 9 + (i % 4) * 2 : 0)).toString(36)).join(''),
 });
 
-let clips: Clip[] = [
+let clips: Clip[] = location.search.includes('vacio') ? [] : [
   clip(1, 'VALORANT', 'Clutch con un segundo', 0.1, 30, {
     fijado: true,
     automatico: true,
@@ -39,6 +39,13 @@ let clips: Clip[] = [
   clip(2, 'Fortnite', '', 0.5, 20, { momentos: [{ t: 11, tipo: 'marca', fuerza: 1 }], onda: onda(2, []) }),
   clip(3, 'Fortnite', 'Edit', 26, 14, { pistas: 1, ancho: 1080, alto: 1920 }),
   clip(4, 'VALORANT', 'Cuatro bajas en B con un título bastante largo para probar', 27, 30, { automatico: true }),
+  clip(5, 'VALORANT', 'Ace con Sheriff', 50, 42, { momentos: [{ t: 20, tipo: 'voz', fuerza: 0.9 }, { t: 31, tipo: 'voz', fuerza: 0.8 }], onda: onda(3, [0.48, 0.74]) }),
+  clip(6, 'Fortnite', 'Victoria magistral', 74, 60, { fijado: true, momentos: [{ t: 44, tipo: 'voz', fuerza: 1 }], onda: onda(4, [0.73]) }),
+  clip(7, 'League of Legends', 'Pentakill en la fosa', 120, 48, { automatico: true, momentos: [{ t: 30, tipo: 'voz', fuerza: 0.85 }], onda: onda(6, [0.62]) }),
+  clip(8, 'Dead by Daylight', '', 170, 25, { momentos: [{ t: 12, tipo: 'juego', fuerza: 0.6 }], onda: onda(7, [0.2]) }),
+  clip(9, 'Fortnite', 'Doble con escopeta', 200, 18, { momentos: [{ t: 9, tipo: 'voz', fuerza: 0.6 }], onda: onda(8, [0.5]) }),
+  clip(10, 'VALORANT', '', 260, 30, { onda: onda(9, []) }),
+  clip(11, 'League of Legends', 'Robo de barón', 300, 35, { momentos: [{ t: 18, tipo: 'marca', fuerza: 1 }], onda: onda(10, [0.5]) }),
 ];
 // Para ver cómo se mueve con una biblioteca grande: ?muchos
 if (location.search.includes('muchos')) clips.push(...Array.from({ length: 240 }, (_, i) => clip(100 + i, i % 3 ? 'VALORANT' : 'Fortnite', `Jugada ${i + 1}`, 30 + i * 2, 30, { onda: onda(i, [0.4]) })));
@@ -51,14 +58,14 @@ let ajustes: Ajustes = {
   sonido: { aviso: 0.7 },
   en_juego: { aviso: true, lugar: 'centro' },
   compartir: { copiar: false, discord_mb: 20 },
-  apariencia: { tema: 'negro', acento: 'brasa' },
+  apariencia: { tema: location.search.includes('claro') ? 'claro' : 'negro', acento: 'brasa' },
 };
 /** Dibujos propios: los logos de verdad salen de los juegos instalados. */
 const logo = (letra: string, fondo: string): Logo => ({
   imagen: `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" fill="${fondo}"/><text x="32" y="46" text-anchor="middle" font-family="sans-serif" font-weight="800" font-size="40" fill="#fff">${letra}</text></svg>`)}`,
   color: fondo,
 });
-const LOGOS: Record<string, Logo> = { VALORANT: logo('V', '#ec4857'), Fortnite: logo('F', '#55bfed') };
+const LOGOS: Record<string, Logo> = { VALORANT: logo('V', '#ec4857'), Fortnite: logo('F', '#55bfed'), 'League of Legends': logo('L', '#0f8294') };
 const nacio = Date.now() - 12_000;
 const oyentes = new Set<(e: Evento) => void>();
 const avisar = (e: Evento) => oyentes.forEach((f) => f(e));
@@ -159,7 +166,10 @@ export const muestra: Api = {
   ponerMiniatura: async () => {},
   imagen: () => '',
   ventana: () => {},
-  video: (ruta) => (buscar(ruta)?.alto === 1920 ? '/muestras/vertical.mp4' : '/muestras/clip.mp4'),
+  video: (ruta) => {
+    const n = parseInt(ruta.split('\\').pop()!);
+    return buscar(ruta)?.alto === 1920 ? '/muestras/vertical.mp4' : `/muestras/${n % 6 === 5 ? 'clip' : `a${(n % 6) + 1}`}.mp4`;
+  },
   escuchar: (fn) => {
     oyentes.add(fn);
     return () => void oyentes.delete(fn);
