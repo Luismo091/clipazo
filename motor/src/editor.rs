@@ -4,7 +4,7 @@ use anyhow::{bail, Context, Result};
 use clipazo_nucleo::ajustes::Edicion;
 use clipazo_nucleo::audio::{de_muestras, Muestra};
 use clipazo_nucleo::biblioteca::{escribir_ficha, leer_ficha, Ficha, Marca, Onda};
-use clipazo_nucleo::detector::{Momento, Oido, Perfil, Tipo};
+use clipazo_nucleo::detector::{Oido, Perfil, Tipo};
 use clipazo_nucleo::edicion::{argumentos, planear, Entrada, Formato, Opciones};
 use clipazo_nucleo::exportar::{self, Pedido};
 use clipazo_nucleo::{a_segundos, emocion};
@@ -156,8 +156,7 @@ pub fn escuchar(clip: &Path, pistas: u32, perfil: Perfil) -> Result<(Vec<Marca>,
             let (nivel, hallados) = oido.oir(de_muestras(n), &e, &m);
             n += PASO as i64;
             niveles.push((a_segundos(nivel.pts), nivel.juego, if pistas >= 3 { nivel.voz } else { -100.0 }));
-            let marca = |m: &Momento| Marca { t: a_segundos(m.pts).max(0.0), tipo: m.tipo, fuerza: m.fuerza as f64, emocion: m.emocion };
-            marcas.extend(hallados.iter().map(marca));
+            marcas.extend(hallados.iter().map(|m| Marca { t: a_segundos(m.pts).max(0.0), tipo: m.tipo, fuerza: m.fuerza as f64, emocion: m.emocion }));
         }
         let _ = (a.wait(), b.wait());
         perfil = oido.voz.perfil;

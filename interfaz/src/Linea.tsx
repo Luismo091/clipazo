@@ -1,5 +1,5 @@
+import type { ComponentChildren } from 'preact';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { api } from './api';
 import { quieta, sinMovimiento } from './efectos';
 import { decir, EMOCION, Icono, Marca, Play } from './Iconos';
 import { Onda } from './Onda';
@@ -23,42 +23,8 @@ interface Props {
   reproducir: () => void;
   saltar: (t: number) => void;
   corregir: (t: number, emocion: Emocion | null) => void;
-}
-
-/** Dibuja ocho cuadros del clip con un solo video oculto. */
-function Tira({ clip }: { clip: Clip }) {
-  const ref = useRef<HTMLCanvasElement>(null);
-  useLayoutEffect(() => {
-    const lienzo = ref.current!;
-    const c = lienzo.getContext('2d')!;
-    const v = document.createElement('video');
-    let vivo = true;
-    v.muted = true;
-    v.preload = 'auto';
-    v.src = api.video(clip.ruta);
-    const ir = (t: number) => new Promise<void>((r) => {
-      v.onseeked = () => r();
-      v.currentTime = t;
-    });
-    v.onloadeddata = async () => {
-      const w = lienzo.width / 8;
-      const h = lienzo.height;
-      for (let i = 0; i < 8 && vivo; i++) {
-        await ir(((i + 0.5) * v.duration) / 8);
-        if (!vivo) return;
-        const e = Math.max(w / v.videoWidth, h / v.videoHeight);
-        const [a, b] = [w / e, h / e];
-        c.drawImage(v, (v.videoWidth - a) / 2, (v.videoHeight - b) / 2, a, b, i * w, 0, w, h);
-      }
-      if (vivo) v.removeAttribute('src');
-    };
-    return () => {
-      vivo = false;
-      v.removeAttribute('src');
-      v.load();
-    };
-  }, [clip.ruta]);
-  return <canvas ref={ref} width={1200} height={96} aria-hidden="true" />;
+  /** Los cuadros del clip. */
+  children: ComponentChildren;
 }
 
 /** Aparta lo justo las marcas que se taparían, sin cambiarles el orden. */
@@ -84,7 +50,7 @@ const BORDE = 18;
 const IMAN = 8;
 const pesa = (m: Momento) => m.tipo !== 'juego' || !!m.emocion;
 
-export function Linea({ clip: c, cabeza, ini, fin, recorte, corre, busca, reproducir, saltar, corregir }: Props) {
+export function Linea({ clip: c, cabeza, ini, fin, recorte, corre, busca, reproducir, saltar, corregir, children }: Props) {
   const seg = c.segundos;
   const [ancho, setAncho] = useState(800);
   const [tocado, setTocado] = useState<Momento>();
@@ -207,7 +173,7 @@ export function Linea({ clip: c, cabeza, ini, fin, recorte, corre, busca, reprod
           </div>
         ) : busca && <div class="sonido busca"><span>Buscando tus reacciones…</span></div>}
         <div class="tira">
-          <Tira clip={c} />
+          {children}
           <div class="fuera" style={{ left: 0, width: pc(ini) }} />
           <div class="fuera" style={{ right: 0, left: pc(fin) }} />
           <div class="dentro" style={{ left: pc(ini), width: pc(fin - ini) }} />

@@ -25,6 +25,42 @@ interface Props {
 
 const FORMAS: [Formato, string, string][] = [['completo', 'Completo', '16 / 9'], ['vertical', 'Vertical', '9 / 16'], ['cuadrado', 'Cuadrado', '1 / 1']];
 
+/** Dibuja ocho cuadros del clip con un solo video oculto. */
+function Tira({ clip }: { clip: Clip }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const lienzo = ref.current!;
+    const c = lienzo.getContext('2d')!;
+    const v = document.createElement('video');
+    let vivo = true;
+    v.muted = true;
+    v.preload = 'auto';
+    v.src = api.video(clip.ruta);
+    const ir = (t: number) => new Promise<void>((r) => {
+      v.onseeked = () => r();
+      v.currentTime = t;
+    });
+    v.onloadeddata = async () => {
+      const w = lienzo.width / 8;
+      const h = lienzo.height;
+      for (let i = 0; i < 8 && vivo; i++) {
+        await ir(((i + 0.5) * v.duration) / 8);
+        if (!vivo) return;
+        const e = Math.max(w / v.videoWidth, h / v.videoHeight);
+        const [a, b] = [w / e, h / e];
+        c.drawImage(v, (v.videoWidth - a) / 2, (v.videoHeight - b) / 2, a, b, i * w, 0, w, h);
+      }
+      if (vivo) v.removeAttribute('src');
+    };
+    return () => {
+      vivo = false;
+      v.removeAttribute('src');
+      v.load();
+    };
+  }, [clip.ruta]);
+  return <canvas ref={ref} width={1200} height={96} aria-hidden="true" />;
+}
+
 export function Editor({ clip: c, volver, editarClip, borrar, fallo, exportado, abrirEdit, limite, tarea, compartir, analizado }: Props) {
   const seg = c.segundos;
   const video = useRef<HTMLVideoElement>(null);
@@ -186,7 +222,7 @@ export function Editor({ clip: c, volver, editarClip, borrar, fallo, exportado, 
             {texto.trim() && <div class="rotulo"><span>{texto}</span></div>}
           </div>
         </div>
-        <Linea clip={c} {...{ cabeza, ini, fin, corre, busca, reproducir, saltar, corregir }} recorte={(a, b) => { setIni(a); setFin(b); }} />
+        <Linea clip={c} {...{ cabeza, ini, fin, corre, busca, reproducir, saltar, corregir }} recorte={(a, b) => { setIni(a); setFin(b); }}><Tira clip={c} /></Linea>
       </div>
 
       <aside class="panel col">
