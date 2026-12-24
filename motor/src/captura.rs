@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use windows::core::{factory, Interface, PCWSTR};
 use windows::Foundation::TimeSpan;
-use windows::Graphics::Capture::{Direct3D11CaptureFramePool, GraphicsCaptureItem};
+use windows::Graphics::Capture::{Direct3D11CaptureFrame, Direct3D11CaptureFramePool, GraphicsCaptureItem, GraphicsCaptureSession};
 use windows::Graphics::DirectX::Direct3D11::IDirect3DDevice;
 use windows::Graphics::DirectX::DirectXPixelFormat;
 use windows::Graphics::SizeInt32;
@@ -23,8 +23,8 @@ use windows::Win32::Foundation::{CloseHandle, HANDLE, HMODULE, HWND, RECT};
 use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_UNKNOWN;
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::Common::{
-    DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709, DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709, DXGI_FORMAT_NV12, DXGI_RATIONAL,
-    DXGI_SAMPLE_DESC,
+    DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709, DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_NV12,
+    DXGI_RATIONAL, DXGI_SAMPLE_DESC,
 };
 use windows::Win32::Graphics::Dxgi::{IDXGIAdapter1, IDXGIDevice};
 use windows::Win32::Graphics::Gdi::{MonitorFromWindow, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY};
@@ -37,14 +37,22 @@ use windows::Win32::System::Threading::{
 use windows::Win32::System::WinRT::Direct3D11::{CreateDirect3D11DeviceFromDXGIDevice, IDirect3DDxgiInterfaceAccess};
 use windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemInterop;
 
-/// Imágenes en juego a la vez entre el conversor y el codificador.
+/// Imágenes en juego a la vez entre el conversor y el codificador, como mucho.
 pub const TEXTURAS: usize = 10;
+
+/// Tres en fila, una comprimiéndose y otra por llenar. Los codificadores de Windows además se
+/// quedan con algunas adentro y no dicen cuántas.
+fn texturas(quien: Quien) -> usize {
+    if let Quien::Tarjeta(_) = quien { TEXTURAS } else { 6 }
+}
 
 #[derive(Clone, Copy)]
 pub enum Destino {
     /// Identificador de la ventana del juego.
     Ventana(isize),
     Pantalla,
+    /// Imágenes propias, siempre las mismas, para medir sin mirar la pantalla de nadie.
+    Prueba,
 }
 
 /// Por qué dejó de grabar.
@@ -125,7 +133,7 @@ unsafe fn abrir_origen(destino: Destino, ventana: HWND, monitor: HMONITOR) -> Re
     let interop = factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()?;
     let origen: GraphicsCaptureItem = match destino {
         Destino::Ventana(_) => interop.CreateForWindow(ventana),
-        Destino::Pantalla => interop.CreateForMonitor(monitor),
+        _ => interop.CreateForMonitor(monitor),
     }
     .context("Windows no dejó capturar esta ventana")?;
     let tamano = origen.Size()?;
@@ -138,7 +146,7 @@ unsafe fn abrir_origen(destino: Destino, ventana: HWND, monitor: HMONITOR) -> Re
 unsafe fn tomar(destino: Destino, a: &Ajustes, parar: &AtomicBool, cintas: &Arc<Mutex<Cintas>>) -> Result<Fin> {
     let ventana = match destino {
         Destino::Ventana(v) => HWND(v as *mut _),
-        Destino::Pantalla => HWND::default(),
+        _ => HWND::default(),
     };
     let cercano = if let Destino::Ventana(_) = destino { MONITOR_DEFAULTTONEAREST } else { MONITOR_DEFAULTTOPRIMARY };
     let monitor = MonitorFromWindow(ventana, cercano);
@@ -146,8 +154,11 @@ unsafe fn tomar(destino: Destino, a: &Ajustes, parar: &AtomicBool, cintas: &Arc<
     // Un juego que recién abre puede tardar en tener su ventana lista.
     let limite = ahora() + 8 * SEGUNDO;
     let (origen, mut tamano) = loop {
+        if let Destino::Prueba = destino {
+            break (None, SizeInt32 { Width: VISTA.0 as i32, Height: VISTA.1 as i32 });
+        }
         match abrir_origen(destino, ventana, monitor) {
-            Ok(x) => break x,
+            Ok((o, t)) => break (Some(o), t),
             Err(e) if parar.load(Ordering::Relaxed) || ahora() > limite => return Err(e),
             Err(_) => std::thread::sleep(std::time::Duration::from_millis(200)),
         }
@@ -156,8 +167,9 @@ unsafe fn tomar(destino: Destino, a: &Ajustes, parar: &AtomicBool, cintas: &Arc<
     let lista = candidatos(&a.grafica, monitor)?;
     let (dispositivo, contexto, codificador, f, cual) = elegir(a, &lista, (tamano.Width as u32, tamano.Height as u32), cintas)?;
     let elegido = &lista[cual];
-    // Otra tarjeta que todavía no se haya descartado para este formato.
+    // Otra tarjeta que todavía no se haya descartado para este formato. Una prueba no descarta a nadie.
     let hay_otra = a.grafica == AUTOMATICA
+        && !matches!(destino, Destino::Prueba)
         && lista.iter().any(|c| c.quien != Quien::Procesador && c.nombre() != elegido.nombre() && !es_lenta(c, f.alto, f.fps));
     {
         let pedido = medida(tamano.Width as u32, tamano.Height as u32, a.alto);
@@ -173,19 +185,13 @@ unsafe fn tomar(destino: Destino, a: &Ajustes, parar: &AtomicBool, cintas: &Arc<
         };
     }
 
-    let dxgi: IDXGIDevice = dispositivo.cast()?;
-    let winrt: IDirect3DDevice = CreateDirect3D11DeviceFromDXGIDevice(&dxgi)?.cast()?;
-    let formato = DirectXPixelFormat::B8G8R8A8UIntNormalized;
-    let cuadros = Direct3D11CaptureFramePool::CreateFreeThreaded(&winrt, formato, 2, tamano)?;
-    let sesion = cuadros.CreateCaptureSession(&origen)?;
-    // Estas opciones dependen de la versión de Windows.
-    let _ = sesion.SetIsBorderRequired(false);
-    let _ = sesion.SetIsCursorCaptureEnabled(matches!(destino, Destino::Pantalla));
     let periodo = SEGUNDO / f.fps as i64;
-    let _ = sesion.SetMinUpdateInterval(TimeSpan { Duration: periodo / 2 });
-    sesion.StartCapture()?;
-
-    let mut conversor = Conversor::nuevo(&dispositivo, &contexto, (tamano.Width as u32, tamano.Height as u32), f)?;
+    let mut fuente = match origen {
+        Some(o) => Fuente::de_windows(&dispositivo, &o, tamano, matches!(destino, Destino::Pantalla), periodo)?,
+        None => Fuente::de_prueba(&dispositivo, &contexto, periodo)?,
+    };
+    let cuantas = texturas(elegido.quien);
+    let mut conversor = Conversor::nuevo(&dispositivo, &contexto, (tamano.Width as u32, tamano.Height as u32), f, cuantas)?;
     let reloj = Reloj::nuevo()?;
     let mut ultima: Option<ID3D11Texture2D> = None;
     let mut siguiente = ahora() + periodo;
@@ -199,26 +205,20 @@ unsafe fn tomar(destino: Destino, a: &Ajustes, parar: &AtomicBool, cintas: &Arc<
             siguiente = ahora() + periodo;
         }
 
-        // Si llegaron varios cuadros solo interesa el más nuevo.
-        let mut nuevo = None;
-        while let Ok(c) = cuadros.TryGetNextFrame() {
-            nuevo = Some(c);
-        }
-        if let Some(c) = nuevo {
-            let t = c.ContentSize()?;
-            if t != tamano && t.Width >= 64 && t.Height >= 64 {
+        match fuente.nueva(tamano)? {
+            // La captura tiene que seguir viva hasta terminar de convertirla.
+            Some(Nueva::Imagen(t, _viva)) => ultima = Some(conversor.convertir(&t)?),
+            Some(Nueva::OtroTamano(t)) => {
                 tamano = t;
-                drop(c);
-                cuadros.Recreate(&winrt, formato, 2, tamano)?;
-                conversor = Conversor::nuevo(&dispositivo, &contexto, (t.Width as u32, t.Height as u32), f)?;
-            } else {
-                let acceso: IDirect3DDxgiInterfaceAccess = c.Surface()?.cast()?;
-                let textura: ID3D11Texture2D = acceso.GetInterface()?;
-                ultima = Some(conversor.convertir(&textura)?);
+                conversor = Conversor::nuevo(&dispositivo, &contexto, (t.Width as u32, t.Height as u32), f, cuantas)?;
             }
+            None => {}
         }
         if let Some(t) = &ultima {
             let entro = codificador.enviar(Imagen { textura: t.clone(), pts, dura: periodo });
+            if entro {
+                conversor.enviada(t);
+            }
             let mut c = cintas.lock().unwrap();
             c.cuadros += 1;
             c.perdidos += !entro as u64;
@@ -238,9 +238,112 @@ unsafe fn tomar(destino: Destino, a: &Ajustes, parar: &AtomicBool, cintas: &Arc<
             }
         }
     }
-    let _ = sesion.Close();
-    let _ = cuadros.Close();
     Ok(fin)
+}
+
+/// De dónde salen las imágenes.
+enum Fuente {
+    Windows { winrt: IDirect3DDevice, cuadros: Direct3D11CaptureFramePool, sesion: GraphicsCaptureSession },
+    /// Un fondo con mucho detalle por el que la vista se pasea como en un juego.
+    Prueba { contexto: ID3D11DeviceContext, fondo: ID3D11Texture2D, vistas: [ID3D11Texture2D; 2], van: i64, periodo: i64 },
+}
+
+enum Nueva {
+    Imagen(ID3D11Texture2D, Option<Direct3D11CaptureFrame>),
+    OtroTamano(SizeInt32),
+}
+
+const RGB: DirectXPixelFormat = DirectXPixelFormat::B8G8R8A8UIntNormalized;
+const VISTA: (u32, u32) = (1920, 1080);
+const FONDO: (u32, u32) = (2560, 1440);
+
+impl Fuente {
+    unsafe fn de_windows(d: &ID3D11Device, origen: &GraphicsCaptureItem, tamano: SizeInt32, cursor: bool, periodo: i64) -> Result<Self> {
+        let winrt: IDirect3DDevice = CreateDirect3D11DeviceFromDXGIDevice(&d.cast::<IDXGIDevice>()?)?.cast()?;
+        let cuadros = Direct3D11CaptureFramePool::CreateFreeThreaded(&winrt, RGB, 2, tamano)?;
+        let sesion = cuadros.CreateCaptureSession(origen)?;
+        // Estas opciones dependen de la versión de Windows.
+        let _ = sesion.SetIsBorderRequired(false);
+        let _ = sesion.SetIsCursorCaptureEnabled(cursor);
+        let _ = sesion.SetMinUpdateInterval(TimeSpan { Duration: periodo / 2 });
+        sesion.StartCapture()?;
+        Ok(Self::Windows { winrt, cuadros, sesion })
+    }
+
+    unsafe fn de_prueba(d: &ID3D11Device, contexto: &ID3D11DeviceContext, periodo: i64) -> Result<Self> {
+        let puntos = paisaje(FONDO);
+        let crear = |(ancho, alto): (u32, u32), puntos: Option<&[u32]>| -> Result<ID3D11Texture2D> {
+            let desc = D3D11_TEXTURE2D_DESC {
+                Width: ancho,
+                Height: alto,
+                MipLevels: 1,
+                ArraySize: 1,
+                Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                Usage: D3D11_USAGE_DEFAULT,
+                BindFlags: D3D11_BIND_RENDER_TARGET.0 as u32,
+                ..Default::default()
+            };
+            let datos = puntos.map(|p| D3D11_SUBRESOURCE_DATA { pSysMem: p.as_ptr() as *const _, SysMemPitch: ancho * 4, ..Default::default() });
+            let mut t = None;
+            d.CreateTexture2D(&desc, datos.as_ref().map(|d| d as *const _), Some(&mut t))?;
+            t.context("sin textura")
+        };
+        let vistas = [crear(VISTA, None)?, crear(VISTA, None)?];
+        Ok(Self::Prueba { contexto: contexto.clone(), fondo: crear(FONDO, Some(&puntos))?, vistas, van: 0, periodo })
+    }
+
+    /// La imagen más nueva, si algo cambió desde la anterior.
+    unsafe fn nueva(&mut self, tamano: SizeInt32) -> Result<Option<Nueva>> {
+        match self {
+            Self::Windows { winrt, cuadros, .. } => {
+                // Si llegaron varios cuadros solo interesa el último.
+                let mut nuevo = None;
+                while let Ok(c) = cuadros.TryGetNextFrame() {
+                    nuevo = Some(c);
+                }
+                let Some(c) = nuevo else { return Ok(None) };
+                let t = c.ContentSize()?;
+                if t != tamano && t.Width >= 64 && t.Height >= 64 {
+                    drop(c);
+                    cuadros.Recreate(&*winrt, RGB, 2, t)?;
+                    return Ok(Some(Nueva::OtroTamano(t)));
+                }
+                let acceso: IDirect3DDxgiInterfaceAccess = c.Surface()?.cast()?;
+                Ok(Some(Nueva::Imagen(acceso.GetInterface()?, Some(c))))
+            }
+            Self::Prueba { contexto, fondo, vistas, van, periodo } => {
+                *van += 1;
+                // El recorrido depende del tiempo y no de los cuadros: a 60 y a 120 fps se ve lo mismo.
+                let t = (*van * *periodo) as f64 / SEGUNDO as f64;
+                let (x, y) = (320.0 * (1.0 + (t * 2.3).sin()), 180.0 * (1.0 + (t * 3.1).cos()));
+                let trozo = D3D11_BOX { left: x as u32, top: y as u32, front: 0, right: x as u32 + VISTA.0, bottom: y as u32 + VISTA.1, back: 1 };
+                let vista = &vistas[*van as usize % 2];
+                contexto.CopySubresourceRegion(vista, 0, 0, 0, 0, &*fondo, 0, Some(&trozo));
+                Ok(Some(Nueva::Imagen(vista.clone(), None)))
+            }
+        }
+    }
+}
+
+impl Drop for Fuente {
+    fn drop(&mut self) {
+        if let Self::Windows { cuadros, sesion, .. } = self {
+            let _ = sesion.Close();
+            let _ = cuadros.Close();
+        }
+    }
+}
+
+/// Manchas de todos los tamaños, de las grandes al grano. Siempre sale igual.
+fn paisaje((ancho, alto): (u32, u32)) -> Vec<u32> {
+    let azar = |x: u32, y: u32, lado: u32| ((x / lado).wrapping_mul(73_856_093) ^ (y / lado).wrapping_mul(19_349_663) ^ lado).wrapping_mul(2_654_435_761) >> 24;
+    let punto = |x, y| {
+        let luz = [(256, 5), (48, 6), (12, 8), (3, 14), (1, 26)].iter().map(|&(lado, entre)| azar(x, y, lado) / entre).sum::<u32>().min(255);
+        let tono = azar(x, y, 200) / 4;
+        0xFF00_0000 | luz << 16 | (luz * (255 - tono) / 255) << 8 | luz * (190 + tono) / 255
+    };
+    (0..alto).flat_map(|y| (0..ancho).map(move |x| punto(x, y))).collect()
 }
 
 /// Nunca agranda la imagen. H.264 en la tarjeta gráfica llega a 4096 de ancho.
@@ -284,7 +387,7 @@ struct Conversor {
 }
 
 impl Conversor {
-    unsafe fn nuevo(d: &ID3D11Device, c: &ID3D11DeviceContext, (ancho, alto): (u32, u32), f: Formato) -> Result<Self> {
+    unsafe fn nuevo(d: &ID3D11Device, c: &ID3D11DeviceContext, (ancho, alto): (u32, u32), f: Formato, cuantas: usize) -> Result<Self> {
         let video: ID3D11VideoDevice = d.cast()?;
         let contexto: ID3D11VideoContext1 = c.cast()?;
         let ritmo = DXGI_RATIONAL { Numerator: f.fps, Denominator: 1 };
@@ -310,8 +413,8 @@ impl Conversor {
         let marco = RECT { left: x, top: y, right: x + w, bottom: y + h };
         contexto.VideoProcessorSetStreamDestRect(&procesador, 0, true, Some(&marco));
 
-        let mut salidas = Vec::with_capacity(TEXTURAS);
-        for _ in 0..TEXTURAS {
+        let mut salidas = Vec::with_capacity(cuantas);
+        for _ in 0..cuantas {
             let t = textura(d, f)?;
             let desc = D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC {
                 ViewDimension: D3D11_VPOV_DIMENSION_TEXTURE2D,
@@ -329,7 +432,6 @@ impl Conversor {
             Some((_, v)) => v.clone(),
             None => self.vista(entrada)?,
         };
-        self.turno = (self.turno + 1) % self.salidas.len();
         let (textura, salida) = &self.salidas[self.turno];
         let mut flujo = [D3D11_VIDEO_PROCESSOR_STREAM {
             Enable: true.into(),
@@ -340,6 +442,14 @@ impl Conversor {
         ManuallyDrop::drop(&mut flujo[0].pInputSurface);
         r?;
         Ok(textura.clone())
+    }
+
+    /// Solo se pasa a la siguiente textura cuando esta ya va en camino. Si el codificador se atrasa
+    /// se vuelve a llenar la misma, en vez de dar la vuelta y pisar una que todavía está comprimiendo.
+    fn enviada(&mut self, t: &ID3D11Texture2D) {
+        if self.salidas[self.turno].0 == *t {
+            self.turno = (self.turno + 1) % self.salidas.len();
+        }
     }
 
     unsafe fn vista(&mut self, entrada: &ID3D11Texture2D) -> Result<ID3D11VideoProcessorInputView> {

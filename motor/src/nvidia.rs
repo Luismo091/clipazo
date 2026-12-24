@@ -78,7 +78,12 @@ struct Tasa {
     colchon: u32,
     inicial: u32,
     marcas: u32,
-    _resto: [u32; 22],
+    _limites: [u32; 9],
+    _capas: [u32; 3],
+    /// Cuánto comprimir como poco, de 1 a 51. Cero es sin límite.
+    objetivo: u8,
+    _1: [u8; 3],
+    _resto: [u32; 9],
 }
 
 #[repr(C)]
@@ -100,10 +105,12 @@ struct ConfigH264 {
     marcas: u32,
     _nivel: u32,
     cada_idr: u32,
-    _1: [u32; 15],
+    _1: [u32; 12],
+    referencias: u32,
+    _2: [u32; 2],
     vui: Vui,
-    _2: [u32; 274],
-    _3: [P; 64],
+    _3: [u32; 274],
+    _4: [P; 64],
 }
 
 #[repr(C)]
@@ -337,11 +344,15 @@ impl Nvidia {
         (c.grupo, c.cada_p) = (f.fps, 1);
         (c.tasa.modo, c.tasa.promedio, c.tasa.maximo) = (VBR, bps, bps + bps / 2);
         (c.tasa.colchon, c.tasa.inicial) = (bps, bps / 2);
+        // Un menú no necesita todo el promedio: pesa un tercio menos y se ve igual. La acción no cambia.
+        c.tasa.objetivo = 20;
         // Sin mirar cuadros futuros: ocuparía más memoria de la tarjeta y más trabajo.
         c.tasa.marcas &= !(1 << 5);
         // Los parámetros se repiten en cada cuadro clave.
         c.h264.marcas |= 1 << 12;
         c.h264.cada_idr = f.fps;
+        // Lo mismo que elige a 60 fps. A 120 reservaría 16 imágenes, 44 MB más, para el mismo video.
+        c.h264.referencias = 4;
         let v = &mut c.h264.vui;
         (v.hay_senal, v.formato, v.rango_completo, v.hay_color) = (1, 5, 0, 1);
         // BT.709, igual que las demás tarjetas.

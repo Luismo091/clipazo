@@ -1,5 +1,5 @@
 // Motor simulado para ver la interfaz en un navegador. No entra en la aplicación final.
-import type { Ajustes, Api, Clip, Evento, Logo } from './tipos';
+import type { Ajustes, Api, Clip, Evento, Logo, Medicion, Parte } from './tipos';
 
 const hora = 3_600_000;
 const clip = (n: number, juego: string, titulo: string, hace: number, segundos: number, mas: Partial<Clip> = {}): Clip => ({
@@ -76,6 +76,18 @@ const avisar = (e: Evento) => oyentes.forEach((f) => f(e));
 const espera = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const buscar = (ruta: string) => clips.find((c) => c.ruta === ruta)!;
 const jugando = () => ajustes.captura.encendida && !location.search.includes('sinjuego');
+
+const parte = (cpu: number, ram_mb: number, dibujo = 0, video = 0, memoria_mb = 0): Parte => ({ cpu, ram_mb, grafica: { dibujo, copia: 0, video, memoria_mb } });
+const medicion = (hace: number, mas: number, perdidos = 0): Medicion => ({
+  fecha: Date.now() - hace * hora,
+  version: '0.3.0',
+  equipo: { enchufado: true },
+  ajeno: 6,
+  reposo: parte(0.002, 9),
+  grabando: [60, 120].map((fps, i) => ({ fps, codificador: 'NVIDIA GeForce RTX 4050 Laptop GPU', motor: parte((0.19 + i * 0.1) * mas, (76 + i * 12) * mas, 3, 35 + i * 15, 104), cinta_mb: 26, cuadros: fps * 5, perdidos })),
+  guardar_ms: 22,
+});
+let mediciones = location.search.includes('sinmedir') ? [] : [medicion(50, 1.3, 2), medicion(26, 1)];
 
 export const muestra: Api = {
   inicio: async () => ({ ajustes: structuredClone(ajustes), carpeta: 'C:\\Videos\\Clipazo', aviso: null, version: '0.3.0', pantalla: [1440, 165] }),
@@ -170,6 +182,20 @@ export const muestra: Api = {
       { id: 'AMD Radeon(TM) Graphics', fps: 164, error: null },
       { id: 'procesador', fps: 0, error: 'no admite 240 fps' },
     ];
+  },
+  consumo: async () => {
+    const t = Date.now() / 1000;
+    const pulso = Math.max(0, Math.sin(t / 7)) ** 6;
+    return { motor: jugando() ? parte(0.28 + 0.1 * Math.sin(t / 3) + pulso * 0.5, 320 + 6 * Math.sin(t / 20), 3 + Math.sin(t), 35 + 4 * Math.sin(t / 2), 104) : parte(0.002, 9), ventana: parte(0.35 + 0.25 * Math.sin(t * 1.7) ** 2, 168 + 9 * Math.sin(t / 9), 1), edits: location.search.includes('edit') ? parte(9, 240) : parte(0, 0) };
+  },
+  soltarConsumo: async () => {},
+  rendimientos: async () => structuredClone(mediciones),
+  medirRendimiento: async (avance) => {
+    for (const [i, titulo] of ['Sin grabar', 'Grabando a 60 cuadros por segundo', 'Grabando a 120 cuadros por segundo', 'Guardando un clip de prueba'].entries()) {
+      avance({ titulo, avance: i / 4 });
+      await espera(1200);
+    }
+    return (mediciones = [...mediciones, medicion(0, 0.9 + Math.random() * 0.3)].slice(-20));
   },
   lista: () => {},
   ponerMiniatura: async () => {},

@@ -3,6 +3,7 @@
 //!   clipazo-consola                  espera un juego y lo graba
 //!   clipazo-consola probar [seg]     graba la pantalla unos segundos, sin micrófono
 //!   clipazo-consola medir [seg] [gráfica]  graba solo en RAM, sin guardar nada, y muestra cuánto gasta
+//!   clipazo-consola banco [--comparar anterior.json] [--aviso]  la prueba de rendimiento completa
 //!   clipazo-consola graficas         compara cuánto rinde cada tarjeta y el procesador
 //!   clipazo-consola editar <clip>    crea el edit de un clip guardado
 //!   clipazo-consola oir <clip>       muestra las reacciones que encuentra en un clip, sin cambiarlo
@@ -11,13 +12,12 @@
 //!   clipazo-consola juegos           dice qué programas abiertos contarían como juego
 
 use anyhow::{bail, Context, Result};
-use clipazo_motor::placa::Noticia;
+use clipazo_motor::banco::{self, Medicion, Plan};
 use clipazo_motor::servicio::Servicio;
-use clipazo_motor::uso::Uso;
-use clipazo_motor::{carpeta, editor, guardar, leer_ajustes, logos, placa, preparar, tarjetas, ventanas, Destino, Sesion};
+use clipazo_motor::uso::{Medidor, Parte, PorHilo};
+use clipazo_motor::{carpeta, editor, guardar, leer_ajustes, logos, preparar, tarjetas, ventanas, Destino, Sesion};
 use clipazo_nucleo::ajustes::Ajustes;
 use clipazo_nucleo::juegos::{ejecutable, reconocer, Reglas};
-use clipazo_nucleo::placa::Signo;
 use clipazo_nucleo::SEGUNDO;
 use std::path::Path;
 use std::sync::mpsc::channel;
@@ -53,15 +53,10 @@ fn main() -> Result<()> {
             Ok(())
         }
         ["aviso", juego] => {
-            let n = Noticia { titulo: "Clip guardado".into(), detalle: format!("30 s · {juego}"), juego: juego.to_string(), acento: ajustes.apariencia.color(), signo: Signo::Visto };
-            let (antes, mut uso) = (std::time::Instant::now(), Uso::default());
-            uso.medir();
-            placa::mostrar(n, ajustes.en_juego.lugar, None);
-            std::thread::sleep(Duration::from_millis(2600));
-            let (cpu, ram) = uso.medir();
-            println!("{:.1} ms de procesador en {:.1} s; {ram:.0} MB en total", cpu / 100.0 * antes.elapsed().as_secs_f32() * 1000.0 * std::thread::available_parallelism()?.get() as f32, antes.elapsed().as_secs_f32());
+            println!("{:.1} ms de procesador", banco::aviso(juego, &ajustes));
             Ok(())
         }
+        ["banco", opciones @ ..] => medir_todo(ajustes, opciones),
         ["graficas"] => {
             preparar()?;
             let (alto, _) = ventanas::pantalla();
@@ -89,8 +84,29 @@ fn main() -> Result<()> {
             }
             Ok(())
         }
-        _ => bail!("Uso: clipazo-consola [probar [segundos] | medir [segundos] [gráfica] | graficas | editar <clip> | oir <clip> | aviso <juego> | logos <juego>… | juegos]"),
+        _ => bail!("Uso: clipazo-consola [probar [segundos] | medir [segundos] [gráfica] | banco [--comparar anterior.json] [--aviso] | graficas | editar <clip> | oir <clip> | aviso <juego> | logos <juego>… | juegos]"),
     }
+}
+
+/// Corre la prueba, muestra la tabla y deja los datos en un archivo para compararlos después.
+fn medir_todo(ajustes: Ajustes, opciones: &[&str]) -> Result<()> {
+    let antes = match opciones.iter().position(|o| *o == "--comparar") {
+        Some(i) => {
+            let ruta = opciones.get(i + 1).context("falta el archivo con el que comparar")?;
+            let texto = std::fs::read(ruta).with_context(|| format!("no pude leer {ruta}"))?;
+            Some(serde_json::from_slice::<Medicion>(&texto).with_context(|| format!("{ruta} no es una medición"))?)
+        }
+        None => None,
+    };
+    let motor = Servicio::iniciar(ajustes.clone(), |e| eprintln!("{e:?}"))?;
+    let plan = Plan { aviso: opciones.contains(&"--aviso"), ..Plan::COMPLETO };
+    let m = banco::correr(&motor, &ajustes, &plan, |p| eprint!("\r{:3.0} %  {:50}", p.avance * 100.0, p.titulo))?;
+    eprintln!("\r{:58}", "");
+    println!("{}", banco::tabla(&m, antes.as_ref()));
+    let archivo = format!("banco {}.json", ventanas::fecha());
+    std::fs::write(&archivo, serde_json::to_vec_pretty(&m)?)?;
+    println!("Datos en {archivo}");
+    Ok(())
 }
 
 fn medir(mut a: Ajustes, segundos: u64) -> Result<()> {
@@ -99,19 +115,20 @@ fn medir(mut a: Ajustes, segundos: u64) -> Result<()> {
     a.automatico.activo = false;
     let (tx, _rx) = channel();
     let s = Sesion::iniciar(Destino::Pantalla, &a, Default::default(), tx)?;
-    let mut uso = Uso::default();
     std::thread::sleep(Duration::from_secs(4));
-    uso.medir();
+    let (mut medidor, hilos) = (Medidor::default(), PorHilo::default());
     std::thread::sleep(Duration::from_secs(segundos));
-    let (cpu, ram) = uso.medir();
+    let (reparto, Parte { cpu, ram_mb, grafica: g, .. }) = (hilos.repartir(), medidor.medir().motor);
     if let Some(e) = s.fallo() {
         bail!("{e}");
     }
     let c = s.cintas.lock().unwrap();
-    let cinta = (c.video.bytes() + c.audio.iter().map(|x| x.bytes()).sum::<usize>()) as f64 / 1e6;
+    let cinta = c.bytes() as f64 / 1e6;
     let sonido = c.niveles.iter().map(|n| n.juego).fold(-100.0, f32::max);
     println!("{}: {}x{} a {} fps, {} Mbps: {} cuadros, {} perdidos", c.codificador, c.ancho, c.alto, c.fps, a.captura.mbps, c.cuadros, c.perdidos);
-    println!("CPU {cpu:.2} % del total; RAM {ram:.0} MB, de los que la cinta usa {cinta:.0} MB");
+    println!("CPU {cpu:.2} % del total; RAM {ram_mb:.0} MB, de los que la cinta usa {cinta:.0} MB");
+    println!("Gráfica: dibujo {:.1} %, copia {:.1} %, video {:.1} %; {:.0} MB", g.dibujo, g.copia, g.video, g.memoria_mb);
+    println!("Por hilo: {}", reparto.iter().filter(|(_, p)| *p >= 0.001).map(|(n, p)| format!("{n} {p:.3} %")).collect::<Vec<_>>().join(", "));
     println!("Sonido del equipo: hasta {sonido:.0} dB en {} mediciones", c.niveles.len());
     Ok(())
 }

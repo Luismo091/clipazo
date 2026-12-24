@@ -137,6 +137,10 @@ impl Servicio {
         let _ = self.ordenes.send(Orden::Ajustes(Box::new(a)));
     }
 
+    pub fn grabando(&self) -> bool {
+        self.visible.lock().unwrap().actual.is_some()
+    }
+
     pub fn estado(&self) -> Estado {
         let mut v = self.visible.lock().unwrap();
         let (cpu, ram_total_mb) = v.uso.medir();
@@ -158,7 +162,7 @@ impl Servicio {
         (e.alto, e.fps, e.desde) = (c.alto, c.fps, inicio.elapsed().as_secs_f64());
         e.cubre = a_segundos(c.video.cubre());
         e.perdidos = c.perdidos;
-        e.ram_mb = (c.video.bytes() + c.audio.iter().map(|a| a.bytes()).sum::<usize>()) as f64 / 1e6;
+        e.ram_mb = c.bytes() as f64 / 1e6;
         // Barras ancladas al reloj: avanzan en pasos parejos en lugar de temblar.
         let paso = (v.memoria as i64 * SEGUNDO / BARRAS).max(1);
         let ultima = ahora / paso;

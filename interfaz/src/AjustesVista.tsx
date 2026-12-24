@@ -3,6 +3,7 @@ import { useState } from 'preact/hooks';
 import { Avanzado } from './Avanzado';
 import { Guia, Rango, Segmento as Grupo } from './Controles';
 import { Creditos } from './Creditos';
+import { Rendimiento } from './Rendimiento';
 import { JuegosVista } from './JuegosVista';
 import { AjustesMarca } from './Marcagua';
 import type { Ajustes, Api, Clip, Estado, Formato } from './tipos';
@@ -19,7 +20,7 @@ interface Props {
   probarEnJuego: () => void;
 }
 
-const SECCIONES = ['Captura', 'Juegos', 'Compartir', 'Atajos', 'Avisos', 'Almacenamiento', 'Apariencia', 'Edits automáticos', 'Avanzado', 'Créditos'] as const;
+const SECCIONES = ['Captura', 'Juegos', 'Compartir', 'Atajos', 'Avisos', 'Almacenamiento', 'Apariencia', 'Edits automáticos', 'Rendimiento', 'Avanzado', 'Créditos'] as const;
 const FABRICA = { guardar: 'F8', marcar: 'F7' };
 
 export function Casilla({ on, poner, titulo, nota }: { on: boolean; poner: (v: boolean) => void; titulo: string; nota: string }) {
@@ -142,6 +143,7 @@ export function AjustesVista({ ajustes: a, estado, cambiar, clips, inicio, abrir
             <p class="sua">Clipazo no sube nada por su cuenta: el clip queda en tu portapapeles y tú decides dónde pegarlo.</p>
           </>
         )}
+        {seccion === 'Rendimiento' && <Rendimiento estado={estado} />}
         {seccion === 'Avanzado' && <Avanzado captura={a.captura} estado={estado} cambiar={captura} />}
         {seccion === 'Créditos' && <Creditos version={inicio?.version ?? ''} />}
         {seccion === 'Edits automáticos' && (

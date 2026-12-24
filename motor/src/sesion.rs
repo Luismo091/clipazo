@@ -45,6 +45,35 @@ pub struct Cintas {
 }
 
 impl Cintas {
+    /// Vacías, para recordar esos segundos.
+    pub fn nuevas(segundos: u32, fps: u32) -> Self {
+        // Un poco más de lo pedido, porque los clips empiezan en un cuadro clave.
+        let largo = (segundos as i64 + 1) * SEGUNDO;
+        Self {
+            video: Cinta::nueva(largo, 2 << 20),
+            audio: std::array::from_fn(|_| Cinta::nueva(largo + SEGUNDO, 256 << 10)),
+            config_aac: vec![],
+            sps: vec![],
+            pps: vec![],
+            ancho: 0,
+            alto: 0,
+            fps,
+            cuadros: 0,
+            perdidos: 0,
+            codificador: String::new(),
+            fallo: None,
+            niveles: VecDeque::new(),
+            momentos: VecDeque::new(),
+            al_frente: true,
+            nota: None,
+        }
+    }
+
+    /// Lo que ocupan en la RAM.
+    pub fn bytes(&self) -> usize {
+        self.video.bytes() + self.audio.iter().map(Cinta::bytes).sum::<usize>()
+    }
+
     pub fn anotar_nivel(&mut self, n: Nivel) {
         self.niveles.push_back(n);
         // Unos diez minutos, lo máximo que dura la cinta.
@@ -86,26 +115,7 @@ pub struct Sesion {
 
 impl Sesion {
     pub fn iniciar(destino: Destino, a: &Ajustes, voz: Arc<Mutex<Perfil>>, momentos: Sender<Momento>) -> Result<Self> {
-        // Un poco más de lo pedido, porque los clips empiezan en un cuadro clave.
-        let largo = (a.captura.memoria as i64 + 1) * SEGUNDO;
-        let cintas = Arc::new(Mutex::new(Cintas {
-            video: Cinta::nueva(largo, 2 << 20),
-            audio: std::array::from_fn(|_| Cinta::nueva(largo + SEGUNDO, 256 << 10)),
-            config_aac: vec![],
-            sps: vec![],
-            pps: vec![],
-            ancho: 0,
-            alto: 0,
-            fps: a.captura.fps,
-            cuadros: 0,
-            perdidos: 0,
-            codificador: String::new(),
-            fallo: None,
-            niveles: VecDeque::new(),
-            momentos: VecDeque::new(),
-            al_frente: true,
-            nota: None,
-        }));
+        let cintas = Arc::new(Mutex::new(Cintas::nuevas(a.captura.memoria, a.captura.fps)));
         let parar = Arc::new(AtomicBool::new(false));
         let mut hilos =
             sonido::iniciar(parar.clone(), cintas.clone(), a.captura.microfono, voz, momentos)?;
