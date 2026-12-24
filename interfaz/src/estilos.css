@@ -239,7 +239,7 @@ kbd { font: inherit; font-size: 13px; line-height: 1; padding: 4px 7px 5px; bord
 .foto { display: block; overflow: hidden; background: linear-gradient(150deg, color-mix(in srgb, var(--jc) 30%, var(--alto)), var(--pan)); }
 .foto img { display: block; width: 100%; height: 100%; object-fit: cover; }
 
-/* La portada */
+/* La portada. Lo único que se mueve sin parar es el video: cada animación continua obliga a redibujar todo a los Hz de la pantalla. */
 .portada, .entrada-g, .portal, .abanico .foto { corner-shape: round bevel; }
 .portada { --u: 0; --v: 0; position: relative; display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 18px 24px; min-height: clamp(280px, 40vh, 420px); padding: 26px 28px 24px; border-radius: 18px 26px; overflow: hidden; color: #f7f4ef; background: #0b0d12; box-shadow: 0 26px 60px -34px var(--jc); }
 .portada::before { content: ''; position: absolute; inset: 0; z-index: 1; pointer-events: none; background: linear-gradient(90deg, #06080ce6, #06080c99 34%, #06080c00 66%), linear-gradient(0deg, #06080cd9, #06080c00 52%); }
@@ -251,7 +251,6 @@ kbd { font: inherit; font-size: 13px; line-height: 1; padding: 4px 7px 5px; bord
 .toma-p { position: absolute; inset: 0; overflow: hidden; }
 .toma-p.activa { z-index: 1; animation: aparecer .7s ease-out; }
 .toma-p :is(img, video) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.toma-p img { animation: acercar 9s linear forwards; }
 .toma-p video { opacity: 0; transition: opacity .35s; }
 .toma-p video.corre { opacity: 1; }
 .letras { flex: 1 1 300px; max-width: 620px; }
@@ -266,8 +265,8 @@ kbd { font: inherit; font-size: 13px; line-height: 1; padding: 4px 7px 5px; bord
 .indices button:hover, .indices [aria-pressed='true'] { opacity: 1; }
 .indices [aria-pressed='true'] { transform: translateY(-5px); }
 .indices .foto { height: 100%; }
-.indices button > i { position: absolute; inset: auto 0 0; height: 3px; background: linear-gradient(90deg, var(--jc), var(--ac1)); transform-origin: 0 0; animation: contar 9s linear; }
-.portada:is(.pausa, :hover, :has(:focus-visible)) .indices i, .pausa .toma-p img { animation-play-state: paused; }
+.indices button > i { position: absolute; inset: auto 0 0; height: 3px; background: linear-gradient(90deg, var(--jc), var(--ac1)); transform-origin: 0 0; animation: contar 9s steps(45); }
+.portada:is(.pausa, :hover, :has(:focus-visible)) .indices i { animation-play-state: paused; }
 
 /* Una puerta por juego */
 .galerias { gap: 14px; }
@@ -296,7 +295,7 @@ kbd { font: inherit; font-size: 13px; line-height: 1; padding: 4px 7px 5px; bord
 .entrada-g { position: relative; isolation: isolate; display: flex; flex-wrap: wrap; align-items: center; gap: 16px 20px; min-height: 172px; padding: 24px 26px; overflow: hidden; border-radius: 18px 26px; background: color-mix(in srgb, var(--jc) 30%, var(--pan)); box-shadow: 0 26px 60px -36px var(--jc); }
 .entrada-g::after { content: ''; position: absolute; inset: 0; z-index: -1; background: linear-gradient(90deg, color-mix(in srgb, var(--jc) 34%, var(--pan)) 12%, color-mix(in srgb, color-mix(in srgb, var(--jc) 26%, var(--pan)) 82%, transparent) 55%, color-mix(in srgb, var(--pan) 45%, transparent)); }
 .fondo-g { position: absolute; z-index: -2; inset: -12px; }
-.fondo-g img { animation: acercar 16s ease-in-out infinite alternate; }
+.fondo-g img { animation: acercar 1.4s var(--sale) both; }
 .entrada-g .escudo { width: 92px; height: 92px; border-radius: 20px; box-shadow: 0 14px 34px -10px var(--jc), 0 0 0 1px #ffffff2b; animation: nacer .5s var(--rebota) backwards; }
 .entrada-g .escudo b { font-size: 44px; }
 .entrada-g .escudo .trazo { width: 44px; height: 44px; }

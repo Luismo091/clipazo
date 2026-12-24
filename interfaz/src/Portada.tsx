@@ -21,7 +21,7 @@ interface Props {
   verLoMejor: () => void;
 }
 
-/** Una imagen a todo el ancho que se mueve despacio y, si puede, se convierte en el video. */
+/** Una imagen a todo el ancho que, si puede, se convierte en el video. */
 function Toma({ clip: c, activa, corre }: { clip: Clip; activa: boolean; corre: boolean }) {
   const caja = useRef<HTMLDivElement>(null);
   const video = useRef<HTMLVideoElement>(null);

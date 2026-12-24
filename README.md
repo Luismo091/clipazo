@@ -12,6 +12,8 @@ minutos ya comprimidos en la RAM y, cuando algo bueno pasa, los guarda sin recod
 - **Clips automáticos:** aprende tu volumen y tu tono normales de voz y guarda cuando gritas, te ríes o celebras.
 - **Línea de reacciones:** cada clip muestra dónde sonó el juego, dónde hablaste y qué sentiste: 😱 grito, 😂 risa,
   🥳 felicidad o 🤯 sorpresa. Lo reconoce por el sonido de tu voz, en tu equipo; si se equivoca, toca el emoji y cámbialo.
+- **Tus clips como una galería:** una portada con las mejores jugadas, una galería por juego y otra por cada reacción que se
+  repite, y "Lo mejor, seguido", que las muestra una tras otra sin crear ningún archivo.
 - **Compartir rápido:** copia el clip al portapapeles, lo deja liviano para Discord o lo pasa a vertical sin abrir el editor.
 - **Marca de agua (opcional):** tu nick y el logo en la esquina que elijas al exportar, en Discord, en vertical y en los edits.
   Copiar siempre entrega el original.
@@ -52,6 +54,7 @@ Medido con `clipazo-consola banco` a 1080p en un portátil con Ryzen 7 8845HS y 
 La cinta va aparte y pesa lo que digan su duración y los Mbps: dos minutos a 30 Mbps son 450 MB. En un menú o un
 lobby pesa cerca de un tercio menos, porque una imagen quieta no necesita más. Después de un rato quieto, la acción puede ir
 hasta 1,5 veces los Mbps elegidos, y la cinta pesar eso mismo. Con la ventana tapada por el juego, la interfaz no gasta procesador.
+Con la ventana delante y la portada reproduciendo videos son cerca de 1 % y 210 MB; al cerrarla se libera todo.
 
 Lo que comprime cada opción de ese portátil a 1080p, y lo que gasta el motor capturando la pantalla a 120 fps:
 
@@ -121,4 +124,4 @@ Sus nombres y marcas son de sus dueños.
 - [ ] Panel rápido dentro del juego
 - [ ] Separar el chat de voz del sonido del juego
 - [ ] Detectar bajas en la imagen, además de la voz
-- [ ] Límite de espacio en disco y clips fijados
+- [ ] Límite de espacio en disco que respete los clips fijados

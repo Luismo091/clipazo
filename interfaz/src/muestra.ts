@@ -80,7 +80,7 @@ const jugando = () => ajustes.captura.encendida && !location.search.includes('si
 const parte = (cpu: number, ram_mb: number, dibujo = 0, video = 0, memoria_mb = 0): Parte => ({ cpu, ram_mb, grafica: { dibujo, copia: 0, video, memoria_mb } });
 const medicion = (hace: number, mas: number, perdidos = 0): Medicion => ({
   fecha: Date.now() - hace * hora,
-  version: '0.3.0',
+  version: '0.4.0',
   equipo: { enchufado: true },
   ajeno: 6,
   reposo: parte(0.002, 9),
@@ -90,7 +90,7 @@ const medicion = (hace: number, mas: number, perdidos = 0): Medicion => ({
 let mediciones = location.search.includes('sinmedir') ? [] : [medicion(50, 1.3, 2), medicion(26, 1)];
 
 export const muestra: Api = {
-  inicio: async () => ({ ajustes: structuredClone(ajustes), carpeta: 'C:\\Videos\\Clipazo', aviso: null, version: '0.3.0', pantalla: [1440, 165] }),
+  inicio: async () => ({ ajustes: structuredClone(ajustes), carpeta: 'C:\\Videos\\Clipazo', aviso: null, version: '0.4.0', pantalla: [1440, 165] }),
   estado: async () => {
     const avance = (Date.now() / 1000 / ajustes.captura.memoria) * 160;
     const paso = Math.floor(avance);

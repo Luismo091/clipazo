@@ -202,7 +202,7 @@ export function AjustesVista({ ajustes: a, estado, cambiar, clips, inicio, abrir
       </div>
       <aside class="panel col">
         <h2>Lo que te cuesta</h2>
-        <div><div class="cifra">{encendida ? peso(mbPorSegundo(mbps) * memoria) : '0 MB'}</div><div class="sua">de RAM para la cinta de {tiempo(memoria)}</div></div>
+        <div><div class="cifra">{encendida ? peso(mbPorSegundo(mbps) * memoria) : '0 MB'}</div><div class="sua">de RAM para la cinta de {tiempo(memoria)}. En un menú pesa menos; en plena acción, hasta la mitad más.</div></div>
         <div><div class="cifra">{peso(mbPorSegundo(mbps) * clip)}</div><div class="sua">por cada clip de {tiempo(clip)}</div></div>
         {estado?.juego ? (
           <div><div class="cifra">{num(estado.cpu, 1)} %</div><div class="sua">del procesador mientras grabas {estado.juego}, con {peso(estado.ram_total_mb)} de RAM en total</div></div>
