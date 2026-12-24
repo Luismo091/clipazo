@@ -1,0 +1,13 @@
+name: Idea
+description: Algo que haría mejor a Clipazo
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problema
+    attributes:
+      label: Qué te gustaría poder hacer
+      description: Cuéntanos la situación, no solo la solución.
+    validations: { required: true }
+  - type: textarea
+    id: idea
+    attributes: { label: Cómo lo imaginas }

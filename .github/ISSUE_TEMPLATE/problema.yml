@@ -1,0 +1,26 @@
+name: Algo falla
+description: Clipazo no graba, se cierra o hace algo que no debería
+labels: [bug]
+body:
+  - type: textarea
+    id: que
+    attributes:
+      label: Qué pasó
+      description: Qué hiciste, qué esperabas y qué ocurrió.
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes: { label: Versión de Clipazo, placeholder: 0.4.0 }
+    validations: { required: true }
+  - type: input
+    id: juego
+    attributes: { label: Juego y modo de pantalla, placeholder: "VALORANT, ventana sin bordes" }
+  - type: input
+    id: equipo
+    attributes: { label: Windows y tarjeta gráfica, placeholder: "Windows 11, RTX 4050" }
+    validations: { required: true }
+  - type: textarea
+    id: mas
+    attributes:
+      label: Mensaje de error o imágenes
+      description: Revisa que no se vean datos privados.

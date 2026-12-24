@@ -1,4 +1,4 @@
-//! Guarda en PNG cómo se ve el aviso, sin mostrarlo: `cargo run -p clipazo-motor --example dibujar_aviso -- VALORANT 1 aviso.png`
+//! Guarda en PNG cinco momentos del aviso, sin mostrarlo: `cargo run -p clipazo-motor --example dibujar_aviso -- VALORANT 1 aviso.png`
 
 use clipazo_motor::placa::{componer, Noticia};
 use clipazo_nucleo::placa::Signo;
@@ -23,10 +23,10 @@ fn main() -> anyhow::Result<()> {
         p.cuadro(ms, &mut i);
         println!("{ms} ms: {:?}", reloj.elapsed());
         for c in i {
-            // Sobre un fondo de juego simulado.
             let [b, g, r, a] = c.to_le_bytes();
-            let k = 255 - a as u32;
-            rgba.extend([(r as u32 + 118 * k / 255) as u8, (g as u32 + 132 * k / 255) as u8, (b as u32 + 120 * k / 255) as u8, 255]);
+            // Viene multiplicado por la opacidad; PNG lo quiere suelto.
+            let suelto = |x: u8| (x as u32 * 255 / a.max(1) as u32).min(255) as u8;
+            rgba.extend([suelto(r), suelto(g), suelto(b), a]);
         }
     }
     let mut c = png::Encoder::new(std::fs::File::create(salida)?, p.ancho as u32, (p.alto * tiempos.len()) as u32);
