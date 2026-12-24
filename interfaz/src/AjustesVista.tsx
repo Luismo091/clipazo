@@ -148,7 +148,8 @@ export function AjustesVista({ ajustes: a, estado, cambiar, clips, inicio, abrir
             <Opcion titulo="Forma" nota="Vertical sirve para TikTok, Reels y Shorts."><Grupo<Formato> titulo="Forma" valor={a.edicion.formato} valores={[['completo', 'Completo'], ['vertical', 'Vertical'], ['cuadrado', 'Cuadrado']]} poner={(formato) => edicion({ formato })} /></Opcion>
             <div class="panel caja col">
               <Casilla on={a.edicion.camara_lenta} poner={(camara_lenta) => edicion({ camara_lenta })} titulo="Cámara lenta en la mejor jugada" nota="Va donde tu reacción fue más fuerte." />
-              <Casilla on={a.edicion.acercar} poner={(acercar) => edicion({ acercar })} titulo="Acercar la imagen en cada reacción" nota="Un golpe corto de zoom." />
+              <Casilla on={a.edicion.acercar} poner={(acercar) => edicion({ acercar })} titulo="Acercar la imagen en cada reacción" nota="Un golpe corto de zoom con un grito, unos rebotes con una risa." />
+              <Casilla on={a.edicion.emojis} poner={(emojis) => edicion({ emojis })} titulo="Poner el emoji de cada reacción" nota="Aparece un momento sobre el video: 😱 😂 🥳 🤯" />
               <Casilla on={a.edicion.bajar_juego} poner={(bajar_juego) => edicion({ bajar_juego })} titulo="Bajar el juego cuando hablas" nota="Para que se entienda tu voz." />
             </div>
             <label class="col" style={{ gap: 6 }}><strong>Intensidad</strong><Rango min={0} max={1} step={0.05} value={a.edicion.intensidad} onInput={(e) => edicion({ intensidad: +e.currentTarget.value })} /><span class="pie"><span>Suave</span><span>Con todo</span></span></label>

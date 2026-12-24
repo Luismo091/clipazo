@@ -4,6 +4,7 @@ pub mod aviso;
 mod captura;
 mod codificador;
 pub mod editor;
+pub mod emoji;
 pub mod logos;
 mod nvidia;
 pub mod placa;

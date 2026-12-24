@@ -52,6 +52,8 @@ export interface Ajustes {
     camara_lenta: boolean;
     acercar: boolean;
     bajar_juego: boolean;
+    /** Pone sobre el video el emoji de cada reacción. */
+    emojis: boolean;
     intensidad: number;
   };
   /** Volumen del aviso al guardar: 0 lo apaga. */

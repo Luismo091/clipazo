@@ -23,6 +23,8 @@ pub struct Opciones {
     pub camara_lenta: bool,
     pub acercar: bool,
     pub bajar_juego: bool,
+    /// Carpeta con un dibujo por emoción (`Risa.bgra`…), si se ponen sobre el video.
+    pub emojis: Option<String>,
     pub intensidad: f32,
 }
 
@@ -48,6 +50,8 @@ pub struct Golpe {
 pub struct Plan {
     pub tramos: Vec<Tramo>,
     pub golpes: Vec<Golpe>,
+    /// Qué emoji aparece y en qué segundo del video ya editado.
+    pub emojis: Vec<(f64, Emocion)>,
 }
 
 /// La jugada pasa un poco antes del grito.
@@ -56,6 +60,9 @@ const REFLEJO: f64 = 0.35;
 const LENTA: f64 = 1.2;
 const FRENO: f64 = 0.8;
 const GOLPE: f64 = 0.5;
+/// Puntos por lado de cada dibujo y segundos que dura en pantalla.
+pub const LADO_EMOJI: u32 = 320;
+const EMOJI: f64 = 1.4;
 
 impl Tramo {
     fn dura(&self) -> f64 {
@@ -126,7 +133,7 @@ pub fn planear(duracion: f64, momentos: &[Marca], o: &Opciones) -> Plan {
         }
     }
 
-    let mut plan = Plan { tramos, golpes: vec![] };
+    let mut plan = Plan { tramos, golpes: vec![], emojis: vec![] };
     let mueven = m.iter().filter(|x| o.acercar && x.tipo != Tipo::Juego);
     plan.golpes = mueven
         .filter_map(|x| {
@@ -136,6 +143,13 @@ pub fn planear(duracion: f64, momentos: &[Marca], o: &Opciones) -> Plan {
             Some(Golpe { t, fuerza: x.fuerza * o.intensidad as f64, rebota })
         })
         .collect();
+    for x in m.iter().filter(|_| o.emojis.is_some()) {
+        let (Some(e), Some(t)) = (x.emocion.filter(|e| *e != Emocion::Otra), plan.salida(x.t)) else { continue };
+        // De a uno: dos juntos se taparían.
+        if plan.emojis.last().is_none_or(|a| t > a.0 + EMOJI) && t + EMOJI < plan.duracion() {
+            plan.emojis.push((t, e));
+        }
+    }
     plan
 }
 
@@ -211,6 +225,24 @@ pub fn argumentos(plan: &Plan, e: &Entrada, o: &Opciones, salida: &str, codifica
         }
         f += &format!("zoompan=z='min({z},1.5)':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=1:s={ancho}x{alto}:fps={},", e.fps);
     }
+    if !plan.emojis.is_empty() {
+        f.pop();
+        // A un lado y a media altura: arriba va el marcador del juego y abajo, la mira y la vida.
+        let (x, y) = if o.formato == Formato::Completo { (0.8, 0.42) } else { (0.5, 0.24) };
+        let (x, y, lado) = (x * ancho as f64, y * alto as f64, 0.27 * ancho.min(alto) as f64);
+        for (k, (t, que)) in plan.emojis.iter().enumerate() {
+            let n = plan.tramos.len() + k;
+            let carpeta = o.emojis.as_deref().unwrap_or(".");
+            args.extend(["-f", "rawvideo", "-pixel_format", "bgra", "-framerate", "60", "-video_size"].map(String::from));
+            args.extend([format!("{LADO_EMOJI}x{LADO_EMOJI}"), "-i".into(), format!("{carpeta}/{que:?}.bgra")]);
+            // Entra pasándose un poco, se queda y se encoge.
+            let crece = format!("if(lt(t,0.35),1-exp(-14*t)*cos(20*t),max(0.02,min(1,({EMOJI}-t)/0.18)))");
+            let lado = format!("max(2,2*trunc({lado:.1}*({crece})/2))");
+            f += &format!("[f{k}];[{n}:v]loop={}:1:0,setpts=N,scale='{lado}':'{lado}':eval=frame,setpts=PTS+{t:.3}/TB[e{k}];", (EMOJI * 60.0) as u32 - 1);
+            f += &format!("[f{k}][e{k}]overlay={x:.0}-overlay_w/2:{y:.0}-overlay_h/2:eof_action=pass");
+        }
+        f += ",";
+    }
     let fin = (plan.duracion() - 0.35).max(0.0);
     f += &format!("setsar=1,fade=t=out:st={fin:.3}:d=0.35,format=yuv420p[v];");
 
@@ -237,7 +269,7 @@ mod pruebas {
     use super::*;
 
     fn opciones() -> Opciones {
-        Opciones { formato: Formato::Completo, camara_lenta: true, acercar: true, bajar_juego: true, intensidad: 0.6 }
+        Opciones { formato: Formato::Completo, camara_lenta: true, acercar: true, bajar_juego: true, emojis: None, intensidad: 0.6 }
     }
 
     fn voz(t: f64, fuerza: f64) -> Marca {
@@ -275,6 +307,16 @@ mod pruebas {
         // Aunque sea lo más fuerte, la cámara lenta se queda con el grito.
         let p = planear(30.0, &[voz(8.0, 0.4), risa(12.0, 1.0)], &opciones());
         assert_eq!(p.tramos[0].lenta, Some(7.65));
+    }
+
+    #[test]
+    fn los_emojis_van_de_a_uno_y_solo_si_se_piden() {
+        let que = |t, e| Marca { emocion: Some(e), ..voz(t, 0.8) };
+        let m = [que(5.0, Emocion::Grito), que(5.8, Emocion::Risa), que(9.0, Emocion::Otra), que(12.0, Emocion::Risa), que(19.5, Emocion::Rabia)];
+        assert!(planear(20.0, &m, &opciones()).emojis.is_empty());
+        let p = planear(20.0, &m, &Opciones { camara_lenta: false, emojis: Some("x".into()), ..opciones() });
+        // El último no alcanza a verse antes de que termine el video.
+        assert_eq!(p.emojis, [(4.5, Emocion::Grito), (11.5, Emocion::Risa)]);
     }
 
     #[test]

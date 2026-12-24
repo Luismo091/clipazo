@@ -15,7 +15,8 @@ minutos ya comprimidos en la RAM y, cuando algo bueno pasa, los guarda sin recod
 - **Compartir rápido:** copia el clip al portapapeles, lo deja liviano para Discord o lo pasa a vertical sin abrir el editor.
 - **Hasta 4K y 240 fps**, según lo que aguanten tu pantalla y tu tarjeta gráfica.
 - **Edits automáticos (opcional):** corta el tiempo muerto, frena poco a poco en la mejor jugada, acerca la imagen de golpe
-  con un grito y la hace rebotar con una risa, y baja el juego cuando hablas.
+  con un grito y la hace rebotar con una risa, y baja el juego cuando hablas. Si quieres, pone el emoji de cada reacción
+  sobre el video.
 - **Sonido en tres pistas:** mezcla, equipo y micrófono. Funciona con audífonos 7.1 y no graba los avisos de Clipazo.
 - **Aviso dentro del juego:** un letrero arriba confirma que el clip ya está en el disco, con el logo y el color del juego.
   Solo existe esos dos segundos, no recibe clics y no sale en tus clips. También suena un golpe grave y dos notas.

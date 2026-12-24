@@ -85,17 +85,38 @@ fn terminar(salida: &Path, crear: impl FnOnce(&Path) -> Result<()>) -> Result<()
     r
 }
 
+/// Los emojis de un edit, en una carpeta temporal que se borra sola.
+struct Dibujos(PathBuf);
+
+impl Dibujos {
+    fn hacer(&self, e: emocion::Emocion) -> Result<()> {
+        std::fs::create_dir_all(&self.0)?;
+        Ok(std::fs::write(self.0.join(format!("{e:?}.bgra")), crate::emoji::dibujar(e)?)?)
+    }
+}
+
+impl Drop for Dibujos {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 /// Edit automático a partir de las reacciones.
 pub fn editar(clip: &Path, a: &Edicion) -> Result<PathBuf> {
     let f = leer_ficha(clip).context("no pude leer la ficha de este clip")?;
+    let dibujos = Dibujos(std::env::temp_dir().join(format!("clipazo-emojis-{}-{}", std::process::id(), crate::ventanas::ahora())));
     let o = Opciones {
         formato: a.formato,
         camara_lenta: a.camara_lenta,
         acercar: a.acercar,
         bajar_juego: a.bajar_juego,
+        emojis: a.emojis.then(|| dibujos.0.to_string_lossy().into()),
         intensidad: a.intensidad.clamp(0.0, 1.0),
     };
     let plan = planear(f.segundos, &f.momentos, &o);
+    for (_, e) in &plan.emojis {
+        dibujos.hacer(*e)?;
+    }
     let e = Entrada { fps: f.fps.min(FPS), ..entrada(clip, &f)? };
     let nombre = clip.file_stem().and_then(|n| n.to_str()).context("clip sin nombre")?;
     let salida = libre(clip.parent().context("clip sin carpeta")?, &format!("{nombre} edit"));

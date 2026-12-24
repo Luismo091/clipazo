@@ -50,7 +50,7 @@ let ajustes: Ajustes = {
   captura: { encendida: true, memoria: 120, clip: 30, alto: 1080, fps: 60, mbps: 20, grafica: 'auto', microfono: true, carpeta: '', detectar: true, juegos: [], ignorados: [] },
   atajos: { guardar: 'F8', marcar: 'F7' },
   automatico: { activo: true, voz: true, juego: false, sensibilidad: 0.5 },
-  edicion: { activa: false, formato: 'completo', camara_lenta: true, acercar: true, bajar_juego: true, intensidad: 0.6 },
+  edicion: { activa: false, formato: 'completo', camara_lenta: true, acercar: true, bajar_juego: true, emojis: false, intensidad: 0.6 },
   sonido: { aviso: 0.7 },
   en_juego: { aviso: true, lugar: 'centro' },
   compartir: { copiar: false, discord_mb: 20 },
