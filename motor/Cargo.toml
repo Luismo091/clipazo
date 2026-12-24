@@ -3,6 +3,7 @@ name = "clipazo-motor"
 description = "Motor de grabación de Clipazo para Windows"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [lib]

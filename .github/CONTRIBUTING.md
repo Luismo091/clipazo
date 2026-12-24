@@ -33,4 +33,6 @@ Las muestras del navegador necesitan videos: `node herramientas/escenas.mjs` los
 5. Si agregas una dependencia, corre `node herramientas/creditos.mjs`.
 6. Si cambia algo que la gente nota, anótalo en `CHANGELOG.md`.
 
+Lo que envíes queda bajo la [licencia MIT](../LICENSE) del proyecto.
+
 Para rehacer las imágenes del README: `node herramientas/escenas.mjs` y después `node herramientas/capturas.mjs`.

@@ -1,6 +1,7 @@
 {
   "name": "clipazo-interfaz",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "dev": "vite",

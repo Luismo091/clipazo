@@ -3,6 +3,7 @@ name = "clipazo-nucleo"
 description = "Cinta en memoria, MP4, detector de reacciones y plan de edición"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [dependencies]

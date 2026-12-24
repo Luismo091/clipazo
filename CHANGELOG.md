@@ -6,6 +6,7 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
 ### Agregado
 - Imágenes, guía para colaborar y plantillas en el repositorio.
+- Licencia MIT.
 
 ## 0.4.0 (2026-12-24)
 

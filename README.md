@@ -13,6 +13,7 @@ Presionas una tecla y los últimos segundos quedan guardados.
 ![Versión 0.4.0](https://img.shields.io/badge/versi%C3%B3n-0.4.0-ff7a45)
 ![Windows](https://img.shields.io/badge/para-Windows-0078d4)
 ![Rust](https://img.shields.io/badge/hecho%20en-Rust-b7410e)
+[![Licencia MIT](https://img.shields.io/badge/licencia-MIT-3da639)](LICENSE)
 
 [Qué hace](#qué-hace) · [Empezar](#empezar) · [Cuánto gasta](#cuánto-gasta) · [Preguntas](#preguntas-frecuentes) · [Colaborar](.github/CONTRIBUTING.md) · [English](README.en.md)
 
@@ -240,6 +241,8 @@ Las ideas, los reportes y los cambios son bienvenidos. Empieza por la [guía](.g
 problema](https://github.com/Luismo091/clipazo/issues/new/choose) o lee cómo avisar de una [falla de seguridad](.github/SECURITY.md).
 
 ## Créditos y licencias
+
+El código de Clipazo tiene [licencia MIT](LICENSE): puedes usarlo, cambiarlo y compartirlo si conservas el aviso de autoría.
 
 Clipazo usa Rust, [Tauri](https://tauri.app), [Preact](https://preactjs.com),
 [windows-rs](https://github.com/microsoft/windows-rs) y la tipografía

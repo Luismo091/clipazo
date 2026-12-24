@@ -46,4 +46,6 @@ The program is written to `target/release/clipazo.exe`. Edits and exports need [
 
 Measurements, architecture and FAQ are in the [Spanish README](README.md). Issues in English are welcome.
 
+Clipazo is released under the [MIT license](LICENSE). Third-party licenses are listed in [`licencias.txt`](interfaz/src/licencias.txt).
+
 Clipazo is not affiliated with Riot Games, Epic Games, Discord or any other game or service it mentions.
