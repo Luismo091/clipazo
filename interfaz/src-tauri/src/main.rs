@@ -2,7 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use clipazo_motor::aviso::sonar;
-use clipazo_motor::servicio::{Estado, Servicio};
+use clipazo_motor::servicio::{Estado, Evento, Servicio};
 use clipazo_motor::placa::{self, Noticia};
 use clipazo_motor::{
     carpeta, editor, escribir_ajustes, leer_ajustes, leer_voz, logos, portapapeles, preservar_ajustes, tarjetas, ventanas,
@@ -17,6 +17,7 @@ use base64::Engine;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use webview2_com::Microsoft::Web::WebView2::Win32::{
@@ -27,6 +28,7 @@ use windows_core::{h, Interface, HSTRING};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
 const VENTANA: &str = "principal";
+const BANDEJA: &str = "clipazo";
 
 struct Aplicacion {
     motor: Servicio,
@@ -320,6 +322,29 @@ fn vaciar(app: &AppHandle) {
     }
 }
 
+/// El icono de la bandeja lleva un punto mientras se graba. Solo se dibuja cuando algo cambia.
+fn senalar(app: &AppHandle, juego: Option<String>) {
+    let (Some(bandeja), Some(icono)) = (app.tray_by_id(BANDEJA), app.default_window_icon()) else { return };
+    let (ancho, alto) = (icono.width(), icono.height());
+    let mut puntos = icono.rgba().to_vec();
+    if juego.is_some() {
+        let radio = ancho as f32 * 0.26;
+        for (i, p) in puntos.chunks_exact_mut(4).enumerate() {
+            let (x, y) = ((i as u32 % ancho) as f32 + 0.5, (i as u32 / ancho) as f32 + 0.5);
+            let lejos = (x - (ancho as f32 - radio)).hypot(y - (alto as f32 - radio));
+            // Un aro oscuro separa el punto del resto del icono.
+            let tapa = |hasta: f32| (hasta - lejos + 0.5).clamp(0.0, 1.0);
+            for (color, cubre) in [([12, 14, 19, 255], tapa(radio)), ([255, 59, 59, 255], tapa(radio * 0.74))] {
+                for (v, c) in p.iter_mut().zip(color) {
+                    *v = (*v as f32 + (c as f32 - *v as f32) * cubre) as u8;
+                }
+            }
+        }
+    }
+    let _ = bandeja.set_icon(Some(Image::new_owned(puntos, ancho, alto)));
+    let _ = bandeja.set_tooltip(Some(juego.map_or("Clipazo".into(), |j| format!("Clipazo graba {j}"))));
+}
+
 fn main() {
     // Tauri abriría un hilo por cada núcleo del procesador; con cuatro sobra.
     let hilos = tokio::runtime::Builder::new_multi_thread().worker_threads(4).enable_all().build().expect("sin hilos");
@@ -371,6 +396,16 @@ fn main() {
 
             let h = app.handle().clone();
             let motor = Servicio::iniciar(ajustes.clone(), move |e| {
+                let juego = match &e {
+                    Evento::Grabando(juego) => Some(Some(juego.clone())),
+                    Evento::Fin(_) => Some(None),
+                    _ => None,
+                };
+                if let Some(juego) = juego {
+                    let app = h.clone();
+                    // El motor no espera: quizá la bandeja todavía no existe, o ya se está cerrando todo.
+                    let _ = h.run_on_main_thread(move || senalar(&app, juego));
+                }
                 let _ = h.emit("motor", e);
             })?;
             app.manage(Aplicacion { motor, ajustes: Mutex::new(ajustes), aviso });
@@ -379,7 +414,7 @@ fn main() {
 
             let abrir = MenuItem::with_id(app, "abrir", "Abrir Clipazo", true, None::<&str>)?;
             let salir = MenuItem::with_id(app, "salir", "Salir y dejar de grabar", true, None::<&str>)?;
-            let mut bandeja = TrayIconBuilder::new()
+            let mut bandeja = TrayIconBuilder::with_id(BANDEJA)
                 .tooltip("Clipazo")
                 .menu(&Menu::with_items(app, &[&abrir, &salir])?)
                 .show_menu_on_left_click(false)
