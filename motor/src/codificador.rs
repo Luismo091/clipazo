@@ -151,6 +151,8 @@ unsafe fn configurar(mft: &IMFTransform, dispositivo: Option<&ID3D11Device>, f: 
         poner(&CODECAPI_AVEncCommonMaxBitRate, bps + bps / 2);
         poner(&CODECAPI_AVEncMPVGOPSize, f.fps);
         poner(&CODECAPI_AVEncMPVDefaultBPictureCount, 0);
+        // Un menú no necesita todo el promedio: pesa casi un tercio menos y se ve igual. La acción no cambia.
+        poner(&CODECAPI_AVEncVideoMinQP, if dispositivo.is_some() { 15 } else { 18 });
         if dispositivo.is_none() {
             // Lo más ligero que sabe hacer, y con la mitad de los núcleos libres para el juego.
             poner(&CODECAPI_AVEncCommonQualityVsSpeed, 0);
@@ -402,6 +404,64 @@ impl Aac {
                 }
             }
             Ok(listos)
+        }
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+    use crate::captura::{crear_dispositivo, textura, TEXTURAS};
+    use crate::tarjetas::{candidatos, AUTOMATICA};
+    use clipazo_nucleo::cinta::Cinta;
+    use std::io::Read;
+    use std::process::{Command, Stdio};
+    use std::sync::{Arc, Mutex};
+    use windows::Win32::Graphics::Gdi::HMONITOR;
+
+    /// Comprime un video de `ENTRADA` con los ajustes de Clipazo, para comparar calidad y peso con ffmpeg.
+    #[test]
+    #[ignore = "necesita ffmpeg y un video en ENTRADA"]
+    fn comprime_un_video() {
+        let v = |n: &str| std::env::var(n).unwrap_or_default();
+        let n = |n: &str, d: u32| std::env::var(n).map_or(d, |x| x.parse().unwrap());
+        let f = Formato { ancho: 1920, alto: 1080, fps: n("FPS", 60), mbps: n("MBPS", 20) };
+        iniciar_com();
+        unsafe {
+            MFStartup(MF_VERSION, MFSTARTUP_FULL).unwrap();
+            let lista = candidatos(AUTOMATICA, HMONITOR::default()).unwrap();
+            let c = lista.iter().find(|c| c.nombre().contains(&v("TARJETA"))).unwrap();
+            let (d, contexto) = crear_dispositivo(&c.tarjeta.adaptador).unwrap();
+            let guarda = Arc::new(Mutex::new((Cinta::nueva(i64::MAX / 4, 2 << 20), vec![], vec![])));
+            let g = guarda.clone();
+            let video = Video::abrir(&d, c.quien, f, move |pts, q| {
+                let mut g = g.lock().unwrap();
+                q.sps.into_iter().for_each(|s| g.1 = s);
+                q.pps.into_iter().for_each(|p| g.2 = p);
+                g.0.meter(&q.datos, pts, q.clave);
+            }, |e| println!("{e}")).unwrap();
+            let t: Vec<_> = (0..TEXTURAS).map(|_| textura(&d, f).unwrap()).collect();
+            let mut origen = Command::new("ffmpeg").args(["-v", "error", "-i", &v("ENTRADA"), "-f", "rawvideo", "-pix_fmt", "nv12", "-"]).stdout(Stdio::piped()).spawn().unwrap();
+            let mut sale = origen.stdout.take().unwrap();
+            let mut cuadro = vec![0u8; (f.ancho * f.alto * 3 / 2) as usize];
+            let (mut i, dura) = (0i64, SEGUNDO / f.fps as i64);
+            while sale.read_exact(&mut cuadro).is_ok() {
+                let t = &t[i as usize % TEXTURAS];
+                contexto.UpdateSubresource(t, 0, None, cuadro.as_ptr() as *const _, f.ancho, 0);
+                while !video.enviar(Imagen { textura: t.clone(), pts: i * dura, dura }) {
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                }
+                i += 1;
+            }
+            drop(video);
+            origen.wait().unwrap();
+            let g = guarda.lock().unwrap();
+            let p = g.0.tramo(0, i64::MAX);
+            let v2 = clipazo_nucleo::mp4::Video { ancho: 1920, alto: 1080, fps: f.fps, sps: &g.1, pps: &g.2, paquetes: &p };
+            let mut w = std::io::BufWriter::new(std::fs::File::create(v("SALIDA")).unwrap());
+            clipazo_nucleo::mp4::escribir(&mut w, &v2, &[]).unwrap();
+            let bytes: usize = p.iter().map(|p| p.datos.len()).sum();
+            println!("{}: {i} cuadros, salieron {}, {:.2} Mbps", c.nombre(), p.len(), bytes as f64 * 8.0 / 1e6 / (i as f64 / f.fps as f64));
         }
     }
 }

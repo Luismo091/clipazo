@@ -37,14 +37,17 @@ En el editor: `espacio` reproduce, `←` `→` saltan 5 s (con `Shift`, 1 s), `,
 
 ## Cuánto gasta
 
-Medido a 1080p, 120 fps y 30 Mbps con una cinta de 2 minutos, en un portátil con RTX 4050:
+Medido con `clipazo-consola banco` a 1080p en un portátil con Ryzen 7 8845HS y RTX 4050:
 
-| | |
-|---|---|
-| Procesador | cerca de 0,8 % del total |
-| RAM del motor | cerca de 590 MB, de los que 440 son la cinta |
-| Ventana tapada por el juego | 0 % de procesador |
-| Ventana cerrada, sin grabar | menos de 10 MB |
+| | Procesador | RAM, sin la cinta | Memoria de la gráfica |
+|---|---|---|---|
+| Esperando un juego, con la ventana cerrada | menos de 0,01 % | menos de 10 MB | nada |
+| Grabando a 60 fps | 0,2 % del total | 50 MB | 104 MB |
+| Grabando a 120 fps | 0,4 % del total | 60 MB | 104 MB |
+
+La cinta va aparte y pesa lo que digan su duración y los Mbps: dos minutos a 30 Mbps son 450 MB. En un menú o un
+lobby pesa cerca de un tercio menos, porque una imagen quieta no necesita más. Después de un rato quieto, la acción puede ir
+hasta 1,5 veces los Mbps elegidos, y la cinta pesar eso mismo. Con la ventana tapada por el juego, la interfaz no gasta procesador.
 
 Lo que comprime cada opción de ese portátil a 1080p, y lo que gasta el motor capturando la pantalla a 120 fps:
 
@@ -56,8 +59,19 @@ Lo que comprime cada opción de ese portátil a 1080p, y lo que gasta el motor c
 
 Ajustes, Avanzado, Comparar hace esta medición en tu equipo. Cada aviso dentro del juego cuesta unos 30 ms de un solo núcleo.
 
-`clipazo-consola medir` hace la misma medición en tu equipo sin guardar nada. La duración de la cinta
-y los Mbps deciden casi toda la RAM.
+La RAM es la que está de verdad en uso, la misma del Administrador de tareas. Los controladores de video reservan
+bastante más y no la tocan.
+
+### Medir en tu equipo
+
+- **Ajustes, Rendimiento:** lo que gasta Clipazo ahora mismo y una prueba de medio minuto que se compara con la anterior.
+  Las últimas 20 quedan en `%APPDATA%\Clipazo\rendimiento.json`.
+- **`clipazo-consola banco`:** la prueba completa en menos de un minuto. Saca una tabla y un archivo con los datos en la
+  carpeta actual; con `--comparar anterior.json` muestra qué cambió y con `--aviso` mide también el letrero.
+- **`clipazo-consola medir`:** lo mismo, grabando tu pantalla solo en la RAM.
+
+La prueba graba siempre las mismas imágenes inventadas, así que dos corridas se pueden comparar. Aun así, repite: con otros
+programas trabajando las cifras de procesador cambian hasta un 50 %, y el porcentaje de la gráfica depende del reloj al que ella decida ir.
 
 ## Compilar
 
