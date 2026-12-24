@@ -77,7 +77,29 @@ pub fn tamano(formato: Formato, e: &Entrada, kbps: Option<u32>) -> (u32, u32) {
     if menor > lado { ((ancho * lado / menor + 1) & !1, (alto * lado / menor + 1) & !1) } else { (ancho, alto) }
 }
 
-/// El texto se lee de `texto.txt` en la carpeta de trabajo, para no tener que escaparlo.
+/// El texto sobre el video y el tamaño de su letra. Si no cabe a lo ancho se parte en dos, y si
+/// aun así no cabe se achica.
+pub fn renglones(texto: &str, (ancho, alto): (u32, u32)) -> (Vec<String>, f32) {
+    let texto = texto.trim();
+    let ideal = alto as f32 / 18.0;
+    // Una letra ocupa a lo ancho cerca de 0,6 de su alto.
+    let cabe = |letras: usize| ideal.min(0.88 * ancho as f32 / (0.6 * letras as f32));
+    let letras = texto.chars().count();
+    if texto.is_empty() || cabe(letras) >= ideal {
+        return (if texto.is_empty() { vec![] } else { vec![texto.into()] }, ideal);
+    }
+    let mejor = texto
+        .match_indices(' ')
+        .map(|(i, _)| (texto[..i].trim_end(), texto[i..].trim_start()))
+        .map(|(a, b)| (a.chars().count().max(b.chars().count()), a, b))
+        .min_by_key(|m| m.0);
+    match mejor {
+        Some((largo, a, b)) => (vec![a.into(), b.into()], cabe(largo)),
+        None => (vec![texto.into()], cabe(letras)),
+    }
+}
+
+/// Cada renglón del texto se lee de `texto0.txt`, `texto1.txt`… en la carpeta de trabajo, para no tener que escaparlo.
 pub fn argumentos(p: &Pedido, e: &Entrada, fuente: &str, salida: &str, codificador: &[&str], kbps: Option<u32>) -> Vec<String> {
     let corte = match p.formato {
         Formato::Completo => "",
@@ -88,11 +110,19 @@ pub fn argumentos(p: &Pedido, e: &Entrada, fuente: &str, salida: &str, codificad
     // Ningún chat ni red social muestra más de 60, y así tarda la mitad.
     let ritmo = if e.fps > 60 { "fps=60," } else { "" };
     let mut f = format!("[0:v]{ritmo}{corte}scale={ancho}:{alto}:flags=bicubic,setsar=1");
-    if !p.texto.trim().is_empty() {
+    // Se parte igual aunque el video se achique para pesar menos.
+    let entero = tamano(p.formato, e, None);
+    let (lineas, letra) = renglones(&p.texto, entero);
+    let letra = letra * alto as f32 / entero.1 as f32;
+    // En vertical, TikTok y Reels escriben abajo: el texto va más arriba, sobre la marca de agua.
+    let base = if alto > ancho { 0.7 } else { 0.92 };
+    for i in 0..lineas.len() {
+        let sube = (lineas.len() - i) as f32 * 1.34 * letra;
         f += &format!(
-            ",drawtext=fontfile='{}':textfile=texto.txt:expansion=none:fontcolor=white:fontsize=h/18:\
-             box=1:boxcolor=black@0.75:boxborderw=14:x=(w-text_w)/2:y=h*0.91-text_h",
-            fuente.replace('\\', "/").replace(':', "\\:")
+            ",drawtext=fontfile='{}':textfile=texto{i}.txt:expansion=none:fontcolor=white:fontsize={letra:.1}:\
+             box=1:boxcolor=black@0.75:boxborderw={:.0}:x=(w-text_w)/2:y=h*{base}-{sube:.1}+({letra:.1}-ascent)/2",
+            fuente.replace('\\', "/").replace(':', "\\:"),
+            0.17 * letra,
         );
     }
     f += ",format=yuv420p[v];";
@@ -122,6 +152,21 @@ mod pruebas {
 
     fn pedido() -> Pedido {
         Pedido { ini: 2.0, fin: 12.0, formato: Formato::Completo, texto: String::new(), equipo: 1.0, microfono: 1.0, max_mb: None, marca: false }
+    }
+
+    #[test]
+    fn el_texto_cabe_a_lo_ancho() {
+        let largo = "la remontada más loca que vas a ver en toda la temporada ya";
+        for tam in [(1920, 1080), (1080, 1920), (1080, 1080)] {
+            for t in [largo, "gg", "sinningunespacioparapoderpartirloenpedazos"] {
+                let (l, letra) = renglones(t, tam);
+                assert_eq!(l.join(" "), t);
+                assert!(l.iter().all(|l| l.chars().count() as f32 * 0.6 * letra <= 0.881 * tam.0 as f32), "{tam:?} {l:?} {letra}");
+            }
+        }
+        assert!(renglones("  ", (1920, 1080)).0.is_empty());
+        assert_eq!(renglones("gg", (1080, 1920)), (vec!["gg".to_string()], 1920.0 / 18.0));
+        assert_eq!(renglones(largo, (1080, 1920)).0.len(), 2);
     }
 
     #[test]

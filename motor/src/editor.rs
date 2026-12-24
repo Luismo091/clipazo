@@ -208,7 +208,10 @@ pub fn exportar(clip: &Path, pedido: Pedido, carpeta: &Path, marca: &MarcaDeAgua
     // Carpeta propia para el texto, por si hay dos exportaciones a la vez.
     let trabajo = std::env::temp_dir().join(format!("clipazo-{}-{}", std::process::id(), crate::ventanas::ahora()));
     std::fs::create_dir_all(&trabajo)?;
-    std::fs::write(trabajo.join("texto.txt"), p.texto.trim())?;
+    let (lineas, _) = exportar::renglones(&p.texto, (ancho, alto));
+    for (i, l) in lineas.iter().enumerate() {
+        std::fs::write(trabajo.join(format!("texto{i}.txt")), l)?;
+    }
     let raiz = std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into());
     let fuente = format!("{raiz}\\Fonts\\arialbd.ttf");
 
