@@ -4,6 +4,7 @@ import { Avanzado } from './Avanzado';
 import { Guia, Rango, Segmento as Grupo } from './Controles';
 import { Creditos } from './Creditos';
 import { JuegosVista } from './JuegosVista';
+import { AjustesMarca } from './Marcagua';
 import type { Ajustes, Api, Clip, Estado, Formato } from './tipos';
 import { type Calidad, CALIDADES, calidadDe, corto, mbpsDe, mbPorSegundo, num, peso, tiempo } from './util';
 
@@ -136,7 +137,8 @@ export function AjustesVista({ ajustes: a, estado, cambiar, clips, inicio, abrir
         {seccion === 'Compartir' && (
           <>
             <div class="panel caja"><Casilla on={a.compartir.copiar} poner={(copiar) => cambiar({ ...a, compartir: { ...a.compartir, copiar } })} titulo={`Copiar el clip al presionar ${a.atajos.guardar}`} nota="Guardas, cambias a tu chat y pegas con Ctrl+V. Reemplaza lo que tengas copiado." /></div>
-            <Opcion titulo="Tu cuenta de Discord" nota="El botón Discord deja cada clip por debajo de ese peso. Si ya cabe, lo copia tal cual."><Grupo titulo="Tu cuenta de Discord" valor={a.compartir.discord_mb} valores={[[20, 'Gratis, 20 MB'], [50, 'Basic, 50 MB'], [1000, 'Nitro, 1 GB']]} poner={(discord_mb) => cambiar({ ...a, compartir: { ...a.compartir, discord_mb } })} /></Opcion>
+            <Opcion titulo="Tu cuenta de Discord" nota={`El botón Discord deja cada clip por debajo de ese peso. ${a.marca.activa ? 'Con la marca de agua siempre lo exporta.' : 'Si ya cabe, lo copia tal cual.'}`}><Grupo titulo="Tu cuenta de Discord" valor={a.compartir.discord_mb} valores={[[20, 'Gratis, 20 MB'], [50, 'Basic, 50 MB'], [1000, 'Nitro, 1 GB']]} poner={(discord_mb) => cambiar({ ...a, compartir: { ...a.compartir, discord_mb } })} /></Opcion>
+            <AjustesMarca marca={a.marca} poner={(marca) => cambiar({ ...a, marca })} />
             <p class="sua">Clipazo no sube nada por su cuenta: el clip queda en tu portapapeles y tú decides dónde pegarlo.</p>
           </>
         )}

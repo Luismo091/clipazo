@@ -1,11 +1,12 @@
 //! Crea edits y exporta clips con ffmpeg, en prioridad baja.
 
+use crate::marca::Sello;
 use anyhow::{bail, Context, Result};
-use clipazo_nucleo::ajustes::Edicion;
+use clipazo_nucleo::ajustes::{Edicion, MarcaDeAgua};
 use clipazo_nucleo::audio::{de_muestras, Muestra};
 use clipazo_nucleo::biblioteca::{escribir_ficha, leer_ficha, Ficha, Marca, Onda};
 use clipazo_nucleo::detector::{Oido, Perfil, Tipo};
-use clipazo_nucleo::edicion::{argumentos, planear, Entrada, Formato, Opciones};
+use clipazo_nucleo::edicion::{argumentos, planear, Entrada, Opciones};
 use clipazo_nucleo::exportar::{self, Pedido};
 use clipazo_nucleo::a_segundos;
 use std::io::Read;
@@ -86,7 +87,7 @@ fn terminar(salida: &Path, crear: impl FnOnce(&Path) -> Result<()>) -> Result<()
 }
 
 /// Edit automático a partir de las reacciones.
-pub fn editar(clip: &Path, a: &Edicion) -> Result<PathBuf> {
+pub fn editar(clip: &Path, a: &Edicion, marca: &MarcaDeAgua) -> Result<PathBuf> {
     let f = leer_ficha(clip).context("no pude leer la ficha de este clip")?;
     let momentos: Vec<(f64, f64)> = f.momentos.iter().map(|m| (m.t, m.fuerza)).collect();
     let o = Opciones {
@@ -100,19 +101,22 @@ pub fn editar(clip: &Path, a: &Edicion) -> Result<PathBuf> {
     let e = Entrada { fps: f.fps.min(FPS), ..entrada(clip, &f)? };
     let nombre = clip.file_stem().and_then(|n| n.to_str()).context("clip sin nombre")?;
     let salida = libre(clip.parent().context("clip sin carpeta")?, &format!("{nombre} edit"));
+    let (ancho, alto) = exportar::tamano(a.formato, &e, None);
+    let sello = marca.activa.then(|| Sello::nuevo(marca, (ancho, alto))).transpose()?;
     terminar(&salida, |p| {
         let p = texto(p)?;
-        con_alguno(CALIDAD, None, |c| argumentos(&plan, &e, &o, p, c))
+        con_alguno(CALIDAD, None, |c| {
+            let args = argumentos(&plan, &e, &o, p, c);
+            match &sello {
+                Some(s) => s.poner(args, Some((plan.duracion() - 0.35).max(0.0))),
+                None => args,
+            }
+        })
     })?;
-    let (ancho, alto) = match a.formato {
-        Formato::Completo => (f.ancho, f.alto),
-        Formato::Vertical => (1080, 1920),
-        Formato::Cuadrado => (1080, 1080),
-    };
     let titulo = if f.titulo.is_empty() { "Edit".into() } else { format!("{} (edit)", f.titulo) };
     let momentos = f.momentos.iter().filter_map(|m| Some(Marca { t: plan.salida(m.t)?, ..m.clone() })).collect();
     let fps = f.fps.min(FPS);
-    let ficha = Ficha { titulo, fijado: false, segundos: plan.duracion(), ancho, alto, fps, pistas: 1, momentos, onda: None, ..f };
+    let ficha = Ficha { titulo, fijado: false, segundos: plan.duracion(), ancho, alto, fps, pistas: 1, momentos, onda: None, marcado: marca.activa, ..f };
     escribir_ficha(&salida, &ficha)?;
     Ok(salida)
 }
@@ -190,9 +194,12 @@ pub fn analizar(clip: &Path, perfil: Perfil) -> Result<Ficha> {
 }
 
 /// Exporta el recorte del editor a la carpeta indicada.
-pub fn exportar(clip: &Path, pedido: Pedido, carpeta: &Path) -> Result<PathBuf> {
+pub fn exportar(clip: &Path, pedido: Pedido, carpeta: &Path, marca: &MarcaDeAgua) -> Result<PathBuf> {
     let f = leer_ficha(clip).context("no pude leer la ficha de este clip")?;
-    let p = pedido.revisar(f.segundos).map_err(anyhow::Error::msg)?;
+    let mut p = pedido.revisar(f.segundos).map_err(anyhow::Error::msg)?;
+    // Un edit entero ya la trae; al recortarle los lados la pierde y hay que volver a ponerla.
+    let (ancho, alto) = exportar::tamano(p.formato, &entrada(clip, &f)?, None);
+    p.marca &= marca.activa && !(f.marcado && ancho * f.alto == alto * f.ancho);
     std::fs::create_dir_all(carpeta)?;
     let base = if f.titulo.is_empty() { clip.file_stem().and_then(|n| n.to_str()).unwrap_or("clip") } else { &f.titulo };
     let nombre: String = base.chars().map(|c| if c.is_control() || "<>:\"/\\|?*".contains(c) { '-' } else { c }).collect();
@@ -211,12 +218,23 @@ pub fn exportar(clip: &Path, pedido: Pedido, carpeta: &Path) -> Result<PathBuf> 
             return ffmpeg(&exportar::cortar(&p, texto(clip)?, destino), None);
         }
         let e = entrada(clip, &f)?;
-        let Some(mut kbps) = p.kbps() else {
-            return con_alguno(CALIDAD, Some(&trabajo), |c| exportar::argumentos(&p, &e, &fuente, destino, c, None));
+        let crear = |con: &[&[&str]], kbps| {
+            let sello = p.marca.then(|| Sello::nuevo(marca, exportar::tamano(p.formato, &e, kbps))).transpose()?;
+            con_alguno(con, Some(&trabajo), |c| {
+                let args = exportar::argumentos(&p, &e, &fuente, destino, c, kbps);
+                match &sello {
+                    Some(s) => s.poner(args, None),
+                    None => args,
+                }
+            })
         };
+        let Some(mut kbps) = p.kbps() else { return crear(CALIDAD, None) };
+        // Si el límite es muy amplio, no hace falta gastar más de lo que trae el original.
+        let trae = std::fs::metadata(clip)?.len() as f64 / 125.0 / f.segundos;
+        kbps = kbps.min(trae.max(8000.0) as u32);
         let maximo = p.max_mb.unwrap_or(10.0) * 1e6;
         for _ in 0..4 {
-            con_alguno(PESO, Some(&trabajo), |c| exportar::argumentos(&p, &e, &fuente, destino, c, Some(kbps)))?;
+            crear(PESO, Some(kbps))?;
             let pesa = std::fs::metadata(parcial)?.len() as f64;
             if pesa <= maximo {
                 return Ok(());
@@ -233,6 +251,7 @@ pub fn exportar(clip: &Path, pedido: Pedido, carpeta: &Path) -> Result<PathBuf> 
 #[cfg(test)]
 mod pruebas {
     use super::*;
+    use clipazo_nucleo::edicion::Formato;
 
     fn dato(archivo: &Path, campo: &str) -> String {
         let r = Command::new("ffprobe")
@@ -258,12 +277,12 @@ mod pruebas {
         ffmpeg(&a, None).unwrap();
         let ficha = Ficha { titulo: "Jugada: 5/5".into(), segundos: 8.0, ancho: 1920, alto: 1080, fps: 120, pistas: 3, ..Default::default() };
         escribir_ficha(&clip, &ficha).unwrap();
-        let pedido = |formato, max_mb| Pedido { ini: 0.0, fin: 8.0, formato, texto: String::new(), equipo: 1.0, microfono: 1.0, max_mb };
+        let pedido = |formato, max_mb| Pedido { ini: 0.0, fin: 8.0, formato, texto: String::new(), equipo: 1.0, microfono: 1.0, max_mb, marca: false };
 
-        let liviano = exportar(&clip, pedido(Formato::Completo, Some(3.0)), &d).unwrap();
+        let liviano = exportar(&clip, pedido(Formato::Completo, Some(3.0)), &d, &MarcaDeAgua::default()).unwrap();
         assert!(std::fs::metadata(&liviano).unwrap().len() <= 3_000_000);
         assert_eq!(dato(&liviano, "width,height,r_frame_rate"), "1280,720,60/1");
-        let vertical = exportar(&clip, pedido(Formato::Vertical, None), &d).unwrap();
+        let vertical = exportar(&clip, pedido(Formato::Vertical, None), &d, &MarcaDeAgua::default()).unwrap();
         assert_eq!(dato(&vertical, "width,height,r_frame_rate"), "1080,1920,60/1");
         std::fs::remove_dir_all(&d).unwrap();
     }

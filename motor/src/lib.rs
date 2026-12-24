@@ -5,6 +5,7 @@ mod captura;
 mod codificador;
 pub mod editor;
 pub mod logos;
+pub mod marca;
 mod nvidia;
 pub mod placa;
 pub mod portapapeles;

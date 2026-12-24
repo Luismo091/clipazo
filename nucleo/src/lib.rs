@@ -10,6 +10,7 @@ pub mod detector;
 pub mod edicion;
 pub mod exportar;
 pub mod juegos;
+pub mod marca;
 pub mod mp4;
 pub mod placa;
 pub mod teclas;

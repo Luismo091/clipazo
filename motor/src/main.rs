@@ -71,7 +71,7 @@ fn main() -> Result<()> {
             Ok(())
         }
         ["editar", clip] => {
-            println!("Edit listo: {}", editor::editar(Path::new(clip), &ajustes.edicion)?.display());
+            println!("Edit listo: {}", editor::editar(Path::new(clip), &ajustes.edicion, &ajustes.marca)?.display());
             Ok(())
         }
         ["oir", clip] => {

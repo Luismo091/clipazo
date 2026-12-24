@@ -4,9 +4,10 @@ import { BotonCompartir, type Que, type Tarea } from './Compartir';
 import { Rango } from './Controles';
 import { Fijar, Icono, Marca, MOMENTO, Play, Visto } from './Iconos';
 import { seguir } from './Luz';
+import { Marcagua, yaMarcado } from './Marcagua';
 import { yaHecha } from './miniaturas';
 import { Onda } from './Onda';
-import type { Clip, Formato } from './tipos';
+import type { Ajustes, Clip, Formato } from './tipos';
 import { deTuVoz, fino, hace, limitar, mbPorSegundo, nombre, num, peso, reloj } from './util';
 
 interface Props {
@@ -18,6 +19,7 @@ interface Props {
   exportado: (ruta: string) => void;
   abrirEdit: (ruta: string) => Promise<void>;
   limite: number;
+  marca: Ajustes['marca'];
   tarea?: Tarea;
   compartir: (c: Clip, que: Que) => void;
   analizado: (ruta: string, datos: Pick<Clip, 'momentos' | 'onda'>) => void;
@@ -61,7 +63,7 @@ function Tira({ clip }: { clip: Clip }) {
   return <canvas ref={ref} width={1200} height={96} aria-hidden="true" />;
 }
 
-export function Editor({ clip: c, volver, editarClip, borrar, fallo, exportado, abrirEdit, limite, tarea, compartir, analizado }: Props) {
+export function Editor({ clip: c, volver, editarClip, borrar, fallo, exportado, abrirEdit, limite, marca, tarea, compartir, analizado }: Props) {
   const seg = c.segundos;
   const video = useRef<HTMLVideoElement>(null);
   const [titulo, setTitulo] = useState(c.titulo);
@@ -74,6 +76,7 @@ export function Editor({ clip: c, volver, editarClip, borrar, fallo, exportado, 
   const [equipo, setEquipo] = useState({ vol: 100, mudo: false });
   const [micro, setMicro] = useState({ vol: 100, mudo: false });
   const [liviano, setLiviano] = useState(false);
+  const [conMarca, setConMarca] = useState(true);
   const [ocupado, setOcupado] = useState<'exportar' | 'edit'>();
   const [listo, setListo] = useState(false);
   const [busca, setBusca] = useState(false);
@@ -86,7 +89,7 @@ export function Editor({ clip: c, volver, editarClip, borrar, fallo, exportado, 
   }, []);
 
   // Cualquier cambio invalida el "listo" anterior.
-  useEffect(() => setListo(false), [ini, fin, formato, texto, equipo, micro, liviano]);
+  useEffect(() => setListo(false), [ini, fin, formato, texto, equipo, micro, liviano, conMarca]);
 
   // Al soltar el video se libera el archivo, para poder eliminarlo o moverlo.
   useEffect(() => {
@@ -137,7 +140,9 @@ export function Editor({ clip: c, volver, editarClip, borrar, fallo, exportado, 
   };
   const mudos = equipo.mudo && (c.pistas < 3 || micro.mudo);
   const vol = (p: typeof equipo) => (p.mudo ? 0 : p.vol / 100);
-  const intacto = formato === 'completo' && !texto.trim() && vol(equipo) === 1 && vol(micro) === 1;
+  const admiteMarca = marca.activa && !yaMarcado(c, formato);
+  const lleva = admiteMarca && conMarca;
+  const intacto = !lleva && formato === 'completo' && !texto.trim() && vol(equipo) === 1 && vol(micro) === 1;
   const dura = fin - ini;
   const crudo = dura * (c.bytes / 1e6 / seg || mbPorSegundo(20));
 
@@ -152,7 +157,7 @@ export function Editor({ clip: c, volver, editarClip, borrar, fallo, exportado, 
   };
   const exportar = () =>
     trabajar('exportar', async () => {
-      const salida = await api.exportar(c.ruta, { ini, fin, formato, texto, equipo: vol(equipo), microfono: vol(micro), max_mb: liviano ? limite : null });
+      const salida = await api.exportar(c.ruta, { ini, fin, formato, texto, equipo: vol(equipo), microfono: vol(micro), max_mb: liviano ? limite : null, marca: lleva });
       setListo(true);
       exportado(salida);
     });
@@ -210,6 +215,7 @@ export function Editor({ clip: c, volver, editarClip, borrar, fallo, exportado, 
         <div class="pantalla">
           <div class="toma" style={{ aspectRatio: razon }}>
             <video ref={video} src={api.video(c.ruta)} poster={yaHecha(c)} preload="auto" muted={mudos} onPlay={() => setCorre(true)} onPause={() => setCorre(false)} onError={() => fallo('No se pudo abrir el video de este clip')} onClick={reproducir} />
+            {lleva && <Marcagua de={marca} />}
             {texto.trim() && <div class="rotulo"><span>{texto}</span></div>}
           </div>
         </div>
@@ -277,6 +283,7 @@ export function Editor({ clip: c, volver, editarClip, borrar, fallo, exportado, 
         <h2>Guardar como</h2>
         <button class="borde destino" aria-pressed={!liviano} onClick={() => setLiviano(false)}>Calidad original<span class="sua">{intacto ? 'Corta sin recodificar. Puede empezar hasta 1 s antes.' : 'Se vuelve a codificar en la tarjeta gráfica.'}</span></button>
         <button class="borde destino" aria-pressed={liviano} onClick={() => setLiviano(true)}>Liviano para Discord<span class="sua">Se ajusta para pesar menos de {limite} MB.</span></button>
+        {admiteMarca && <label class="casilla"><input type="checkbox" checked={conMarca} onChange={(e) => setConMarca(e.currentTarget.checked)} /><strong>Marca de agua</strong></label>}
         {c.pistas >= 3 && c.momentos.length > 0 && (
           <button class={`borde magia ${ocupado === 'edit' ? 'trabaja' : ''}`} title="Cortes, cámara lenta y acercamientos según tus reacciones. El original no se toca." disabled={!!ocupado} onClick={() => trabajar('edit', async () => abrirEdit(await api.crearEdit(c.ruta)))}><Icono de="magia" />{ocupado === 'edit' ? 'Creando el edit…' : 'Crear edit automático'}</button>
         )}

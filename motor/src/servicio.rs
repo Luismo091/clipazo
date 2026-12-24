@@ -6,7 +6,7 @@ use crate::uso::Uso;
 use crate::placa::{self, Noticia};
 use crate::{carpeta, editor, escribir_voz, guardar, leer_voz, logos, portapapeles, preparar, ventanas, Destino, Sesion};
 use anyhow::{Context, Result};
-use clipazo_nucleo::ajustes::{Ajustes, Edicion};
+use clipazo_nucleo::ajustes::{Ajustes, Edicion, MarcaDeAgua};
 use clipazo_nucleo::aviso::Aviso as Tono;
 use clipazo_nucleo::detector::{Automatico, Criterio, Momento, Perfil as Voz, Tipo};
 use clipazo_nucleo::juegos::{reconocer, Perfil, Reglas};
@@ -191,7 +191,7 @@ struct Vigia {
     voz: Arc<Mutex<Voz>>,
     /// Clips automáticos que esperan su edit.
     edits: Sender<PathBuf>,
-    edicion: Arc<Mutex<Edicion>>,
+    edicion: Arc<Mutex<(Edicion, MarcaDeAgua)>>,
     jugando: Arc<AtomicBool>,
     /// Programas ya revisados y cuándo.
     vistos: HashMap<String, (u32, Option<Perfil>)>,
@@ -204,7 +204,7 @@ fn vigilar(ajustes: Ajustes, ordenes: Receiver<Orden>, visible: Arc<Mutex<Visibl
     preparar()?;
     let (tx, rx) = channel();
     let (edits, por_editar) = channel();
-    let edicion = Arc::new(Mutex::new(ajustes.edicion.clone()));
+    let edicion = Arc::new(Mutex::new((ajustes.edicion.clone(), ajustes.marca.clone())));
     let jugando = Arc::new(AtomicBool::new(false));
     let (e, j, a) = (edicion.clone(), jugando.clone(), avisar.clone());
     std::thread::Builder::new().name("edits".into()).spawn(move || editar_despues(por_editar, &e, &j, &a))?;
@@ -240,19 +240,19 @@ fn vigilar(ajustes: Ajustes, ordenes: Receiver<Orden>, visible: Arc<Mutex<Visibl
 }
 
 /// Los edits esperan a que no haya ningún juego abierto, por si empiezas otro enseguida.
-fn editar_despues(clips: Receiver<PathBuf>, edicion: &Mutex<Edicion>, jugando: &AtomicBool, avisar: &Aviso) {
+fn editar_despues(clips: Receiver<PathBuf>, edicion: &Mutex<(Edicion, MarcaDeAgua)>, jugando: &AtomicBool, avisar: &Aviso) {
     for clip in clips {
         let mut libre = 0;
         while libre < 15 {
             std::thread::sleep(Duration::from_secs(1));
             libre = if jugando.load(Ordering::Relaxed) { 0 } else { libre + 1 };
         }
-        let e = edicion.lock().unwrap().clone();
+        let (e, marca) = edicion.lock().unwrap().clone();
         // Los que el jugador ya eliminó se saltan.
         if !e.activa || !clip.exists() {
             continue;
         }
-        match editor::editar(&clip, &e) {
+        match editor::editar(&clip, &e, &marca) {
             Ok(r) => avisar(Evento::Edit(r)),
             Err(e) => avisar(Evento::Error(format!("No se pudo editar el clip: {e:#}"))),
         }
@@ -334,7 +334,7 @@ impl Vigia {
     fn ajustar(&mut self, a: Ajustes) {
         let antes = std::mem::replace(&mut self.ajustes, a);
         let ahora = &self.ajustes;
-        *self.edicion.lock().unwrap() = ahora.edicion.clone();
+        *self.edicion.lock().unwrap() = (ahora.edicion.clone(), ahora.marca.clone());
         self.vistos.clear();
         {
             let mut v = self.visible.lock().unwrap();

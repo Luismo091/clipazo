@@ -119,7 +119,8 @@ fn recuperar(app: State<Aplicacion>, ruta: PathBuf) -> R<()> {
 fn exportar(app: State<Aplicacion>, ruta: PathBuf, pedido: Pedido) -> R<PathBuf> {
     let base = app.carpeta();
     biblioteca::validar(&base, &ruta).map_err(texto)?;
-    let salida = editor::exportar(&ruta, pedido, &base.join("Exportados")).map_err(texto)?;
+    let marca = app.ajustes.lock().unwrap().marca.clone();
+    let salida = editor::exportar(&ruta, pedido, &base.join("Exportados"), &marca).map_err(texto)?;
     portapapeles::copiar_archivo(&salida)
         .map_err(|e| format!("El clip quedó en {}, pero no se pudo copiar: {e:#}", salida.display()))?;
     Ok(salida)
@@ -164,8 +165,8 @@ fn programas(app: State<Aplicacion>) -> Vec<Programa> {
 #[tauri::command(async)]
 fn crear_edit(app: State<Aplicacion>, ruta: PathBuf) -> R<PathBuf> {
     biblioteca::validar(&app.carpeta(), &ruta).map_err(texto)?;
-    let edicion = app.ajustes.lock().unwrap().edicion.clone();
-    editor::editar(&ruta, &edicion).map_err(texto)
+    let a = app.ajustes.lock().unwrap().clone();
+    editor::editar(&ruta, &a.edicion, &a.marca).map_err(texto)
 }
 
 /// La ventana dibuja la miniatura una vez y aquí queda guardada junto al clip.

@@ -68,6 +68,9 @@ pub struct Ficha {
     pub momentos: Vec<Marca>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub onda: Option<Onda>,
+    /// Ya lleva la marca de agua en la imagen: no se le pone otra encima.
+    #[serde(default)]
+    pub marcado: bool,
 }
 
 fn tres() -> u32 {

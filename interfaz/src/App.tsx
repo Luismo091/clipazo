@@ -63,15 +63,16 @@ export function App() {
     const mostrar = (ruta: string): [string, () => void] => ['Mostrar en carpeta', () => void api.mostrarArchivo(ruta).catch(fallo)];
     const mb = c.bytes / 1e6;
     const cabe = mb < limite * 0.95;
+    const marca = !!vigentes.current?.marca.activa;
     setTarea({ ruta: c.ruta, que, lista: false });
     try {
-      if (que === 'copiar' || (que === 'discord' && cabe)) {
+      if (que === 'copiar' || (que === 'discord' && cabe && !marca)) {
         await api.copiar(c.ruta);
         const pesa = que === 'copiar' && !cabe;
         avisar({ texto: pesa ? `Copiado: pesa ${peso(mb)}. Discord admite ${limite} MB.` : 'Copiado. Pégalo con Ctrl+V.', botones: pesa ? [['Hacerlo liviano', () => void compartir(c, 'discord')]] : undefined });
       } else {
         const forma = que === 'vertical' ? 'vertical' : 'completo';
-        const r = await api.exportar(c.ruta, { ini: 0, fin: c.segundos, formato: forma, texto: '', equipo: 1, microfono: 1, max_mb: que === 'discord' ? limite : null });
+        const r = await api.exportar(c.ruta, { ini: 0, fin: c.segundos, formato: forma, texto: '', equipo: 1, microfono: 1, max_mb: que === 'discord' ? limite : null, marca });
         avisar({ texto: que === 'discord' ? `Copiado y con menos de ${limite} MB. Pégalo con Ctrl+V.` : 'Versión vertical copiada. Pégala con Ctrl+V.', botones: [mostrar(r)] });
       }
       setTarea({ ruta: c.ruta, que, lista: true });
@@ -241,6 +242,7 @@ export function App() {
           fallo={fallo}
           exportado={(ruta) => avisar({ texto: 'Exportado y copiado. Pégalo con Ctrl+V en Discord, WhatsApp o donde quieras.', botones: [['Mostrar en carpeta', () => void api.mostrarArchivo(ruta).catch(fallo)]] })}
           limite={ajustes.compartir.discord_mb}
+          marca={ajustes.marca}
           tarea={tarea}
           compartir={(c, que) => void compartir(c, que)}
           analizado={(ruta, d) => setClips((l) => l?.map((c) => (c.ruta === ruta ? { ...c, momentos: d.momentos, onda: d.onda } : c)))}

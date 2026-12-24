@@ -16,6 +16,9 @@ pub struct Pedido {
     /// Peso máximo, por ejemplo para Discord.
     #[serde(default)]
     pub max_mb: Option<f64>,
+    /// Ponerle la marca de agua, si está encendida en los ajustes.
+    #[serde(default)]
+    pub marca: bool,
 }
 
 impl Pedido {
@@ -38,6 +41,7 @@ impl Pedido {
             && self.equipo == 1.0
             && self.microfono == 1.0
             && self.max_mb.is_none()
+            && !self.marca
     }
 
     /// Kilobits por segundo de video para no pasarse del peso pedido.
@@ -56,12 +60,12 @@ pub fn cortar(p: &Pedido, archivo: &str, salida: &str) -> Vec<String> {
         .collect()
 }
 
-/// El texto se lee de `texto.txt` en la carpeta de trabajo, para no tener que escaparlo.
-pub fn argumentos(p: &Pedido, e: &Entrada, fuente: &str, salida: &str, codificador: &[&str], kbps: Option<u32>) -> Vec<String> {
-    let (corte, mut ancho, mut alto) = match p.formato {
-        Formato::Completo => ("", e.ancho, e.alto),
-        Formato::Vertical => ("crop=trunc(ih*9/32)*2:ih,", 1080, 1920),
-        Formato::Cuadrado => ("crop='min(iw,ih)':'min(iw,ih)',", 1080, 1080),
+/// Ancho y alto con que sale el video.
+pub fn tamano(formato: Formato, e: &Entrada, kbps: Option<u32>) -> (u32, u32) {
+    let (ancho, alto) = match formato {
+        Formato::Completo => (e.ancho, e.alto),
+        Formato::Vertical => (1080, 1920),
+        Formato::Cuadrado => (1080, 1080),
     };
     // Con poco peso disponible se ve mejor una imagen más chica que una llena de cuadros.
     let lado = match kbps {
@@ -70,10 +74,17 @@ pub fn argumentos(p: &Pedido, e: &Entrada, fuente: &str, salida: &str, codificad
         _ => u32::MAX,
     };
     let menor = ancho.min(alto);
-    if menor > lado {
-        ancho = (ancho * lado / menor + 1) & !1;
-        alto = (alto * lado / menor + 1) & !1;
-    }
+    if menor > lado { ((ancho * lado / menor + 1) & !1, (alto * lado / menor + 1) & !1) } else { (ancho, alto) }
+}
+
+/// El texto se lee de `texto.txt` en la carpeta de trabajo, para no tener que escaparlo.
+pub fn argumentos(p: &Pedido, e: &Entrada, fuente: &str, salida: &str, codificador: &[&str], kbps: Option<u32>) -> Vec<String> {
+    let corte = match p.formato {
+        Formato::Completo => "",
+        Formato::Vertical => "crop=trunc(ih*9/32)*2:ih,",
+        Formato::Cuadrado => "crop='min(iw,ih)':'min(iw,ih)',",
+    };
+    let (ancho, alto) = tamano(p.formato, e, kbps);
     // Ningún chat ni red social muestra más de 60, y así tarda la mitad.
     let ritmo = if e.fps > 60 { "fps=60," } else { "" };
     let mut f = format!("[0:v]{ritmo}{corte}scale={ancho}:{alto}:flags=bicubic,setsar=1");
@@ -110,7 +121,7 @@ mod pruebas {
     use super::*;
 
     fn pedido() -> Pedido {
-        Pedido { ini: 2.0, fin: 12.0, formato: Formato::Completo, texto: String::new(), equipo: 1.0, microfono: 1.0, max_mb: None }
+        Pedido { ini: 2.0, fin: 12.0, formato: Formato::Completo, texto: String::new(), equipo: 1.0, microfono: 1.0, max_mb: None, marca: false }
     }
 
     #[test]
@@ -118,6 +129,7 @@ mod pruebas {
         assert!(pedido().intacto());
         assert!(!Pedido { texto: "gg".into(), ..pedido() }.intacto());
         assert!(!Pedido { microfono: 0.0, ..pedido() }.intacto());
+        assert!(!Pedido { marca: true, ..pedido() }.intacto());
     }
 
     #[test]
