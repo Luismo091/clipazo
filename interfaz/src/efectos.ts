@@ -9,7 +9,7 @@ export function prepararEfectos() {
   addEventListener(
     'pointermove',
     (e) => {
-      const el = (e.target as Element).closest?.<HTMLElement>('button, .carta, .juego, .panel') ?? null;
+      const el = (e.target as Element).closest?.<HTMLElement>('button, .carta, .juego, .portada, .panel') ?? null;
       if (el !== sobre) {
         sobre = el;
         if (el) marco = el.getBoundingClientRect();
@@ -20,8 +20,8 @@ export function prepararEfectos() {
         pedido = 0;
         el.style.setProperty('--x', `${clientX - marco.left}px`);
         el.style.setProperty('--y', `${clientY - marco.top}px`);
-        // El logo del juego se inclina hacia el cursor.
-        if (el.classList.contains('juego')) {
+        // El logo del juego y la portada se inclinan hacia el cursor.
+        if (el.matches('.juego, .portada')) {
           el.style.setProperty('--u', `${((clientX - marco.left) / marco.width) * 2 - 1}`);
           el.style.setProperty('--v', `${((clientY - marco.top) / marco.height) * 2 - 1}`);
         }
@@ -68,8 +68,10 @@ export const aparecer = (e: Element) => void (sinMovimiento() || e.animate([{ op
 export const llegar = (e: Element) => void (sinMovimiento() || e.animate([{ transform: 'scale(.94)', opacity: 0, boxShadow: '0 0 70px 4px var(--ac)' }, {}], { duration: 500, easing: SALE }));
 
 /** Las tarjetas que cambian de lugar se deslizan hasta el nuevo; las que llegan aparecen. */
-export function useAcomodo(caja: RefObject<HTMLElement | null>, orden: string) {
+/** Al pasar a otra galería no hay nada que deslizar: todas aparecen. */
+export function useAcomodo(caja: RefObject<HTMLElement | null>, orden: string, grupo: string) {
   const sitios = useRef(new Map<string, number[]>());
+  const estaba = useRef(grupo);
   const hijas = () => [...(caja.current!.children as HTMLCollectionOf<HTMLElement>)];
   const medir = () => new Map(hijas().map((e) => [e.dataset.ruta!, [e.offsetLeft, e.offsetTop]]));
   useEffect(() => {
@@ -78,6 +80,8 @@ export function useAcomodo(caja: RefObject<HTMLElement | null>, orden: string) {
     return () => o.disconnect();
   }, []);
   useLayoutEffect(() => {
+    const otra = estaba.current !== grupo;
+    estaba.current = grupo;
     const antes = sitios.current;
     // Escondida detrás de otra vista no hay lugares que comparar.
     const ahora = (sitios.current = caja.current!.offsetWidth ? medir() : new Map<string, number[]>());
@@ -89,7 +93,7 @@ export function useAcomodo(caja: RefObject<HTMLElement | null>, orden: string) {
     for (const e of hijas()) {
       const [x, y] = ahora.get(e.dataset.ruta!)!;
       if (y > abajo || y + e.offsetHeight < arriba) continue;
-      const a = antes.get(e.dataset.ruta!);
+      const a = otra ? undefined : antes.get(e.dataset.ruta!);
       if (!a && e.classList.contains('nueva')) {
         llegar(e);
         continue;
@@ -101,5 +105,5 @@ export function useAcomodo(caja: RefObject<HTMLElement | null>, orden: string) {
         e.animate([{ opacity: 0, transform: 'scale(.96)' }, { opacity: 1, transform: 'none' }], { duration: 220, delay: Math.min(n++, 8) * 18, easing: SALE, fill: 'backwards' });
       }
     }
-  }, [orden]);
+  }, [orden, grupo]);
 }

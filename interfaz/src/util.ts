@@ -19,6 +19,36 @@ export const deTuVoz = (c: Clip) => {
   return tuyos.length ? tuyos : c.momentos;
 };
 export const nombre = (c: Clip) => c.titulo || `Clip de ${c.juego}`;
+/** Cuánto suma una galería: 48 s, 12 min o 1 h 4 min. */
+export function largo(s: number) {
+  const min = Math.round(s / 60);
+  if (s < 60) return `${Math.round(s)} s`;
+  return min < 60 ? `${min} min` : `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ''}`;
+}
+
+/** Qué tan bueno parece un clip. Tus reacciones pesan; el ruido del juego, casi nada. */
+export function puntaje(c: Clip) {
+  const tuyos = c.momentos.filter((m) => m.tipo !== 'juego');
+  const fuerte = tuyos.reduce((a, m) => Math.max(a, m.fuerza), 0);
+  return fuerte + Math.min(tuyos.length, 4) * 0.12 + (tuyos.length < c.momentos.length ? 0.1 : 0) + (c.fijado ? 0.6 : 0);
+}
+
+/** Los que van en la portada: buenos, recientes y no todos del mismo juego. */
+export function destacados(clips: Clip[], n = 5) {
+  const ahora = Date.now();
+  const vale = new Map(clips.filter((c) => c.ancho >= c.alto).map((c) => [c, puntaje(c) + 0.7 * Math.exp((c.fecha - ahora) / 6e8)]));
+  const orden = [...vale.keys()].sort((a, b) => vale.get(b)! - vale.get(a)!);
+  const lista: Clip[] = [];
+  const porJuego = new Map<string, number>();
+  for (const c of orden) {
+    const van = porJuego.get(c.juego) ?? 0;
+    if (van < 3 && lista.push(c) === n) return lista;
+    porJuego.set(c.juego, van + 1);
+  }
+  // Con un solo juego se completa con lo que haya.
+  return [...lista, ...orden.filter((c) => !lista.includes(c))].slice(0, n);
+}
+
 export const hora = (ms: number) => new Date(ms).toLocaleTimeString('es-CO', { hour: 'numeric', minute: '2-digit' });
 
 /** Cuándo pasó, en palabras cortas. */

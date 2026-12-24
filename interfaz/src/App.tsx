@@ -6,6 +6,7 @@ import type { Que, Tarea } from './Compartir';
 import { Guia } from './Controles';
 import { alInstante, conTransicion } from './efectos';
 import { Editor } from './Editor';
+import { Emblema } from './Emblema';
 import { Icono } from './Iconos';
 import { Luz } from './Luz';
 import type { Ajustes, Clip, Estado, Logo } from './tipos';
@@ -31,6 +32,7 @@ export function App() {
   /** El clip que se está yendo a la papelera. */
   const [seVa, setSeVa] = useState<string>();
   const [guardados, setGuardados] = useState(0);
+  const [alInicio, setAlInicio] = useState(0);
   // Los avisos llegan por fuera de Preact y necesitan los ajustes del momento.
   const vigentes = useRef<Ajustes>(undefined);
   vigentes.current = ajustes;
@@ -79,7 +81,7 @@ export function App() {
       fallo(e);
     }
   };
-  const volver = () => (vista === 'editor' ? conTransicion(() => setVista('biblioteca')) : setVista('biblioteca'));
+  const volver = () => (vista === 'biblioteca' ? setAlInicio((n) => n + 1) : vista === 'editor' ? conTransicion(() => setVista('biblioteca')) : setVista('biblioteca'));
 
   useEffect(() => {
     api
@@ -185,12 +187,8 @@ export function App() {
       <Luz />
       <header data-tauri-drag-region>
         <div class="marca" data-tauri-drag-region>
-          <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true">
-            <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop stop-color="var(--ac1)" /><stop offset=".55" stop-color="var(--ac)" /><stop offset="1" stop-color="var(--ac2)" /></linearGradient></defs>
-            <rect width="30" height="30" rx="7" fill="url(#g)" />
-            <path d="M14 9L6.5 15L14 21ZM23 9L15.5 15L23 21Z" fill="var(--tin)" />
-          </svg>
-          <span>Clipazo</span>
+          <Emblema vivo={!!jugando} guardados={guardados} />
+          <span class="palabra">Clipazo</span>
         </div>
         <nav aria-label="Secciones" class="pestanas">
           <button aria-pressed={vista !== 'ajustes'} onClick={volver}>Clips</button>
@@ -216,6 +214,7 @@ export function App() {
 
       <Biblioteca
         oculta={vista !== 'biblioteca'}
+        alInicio={alInicio}
         clips={clips}
         estado={estado}
         ajustes={ajustes}
