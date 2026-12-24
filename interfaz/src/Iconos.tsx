@@ -49,6 +49,8 @@ export const EMOCION: Record<Emocion, [string, string]> = {
   rabia: ['Rabia', '😡'],
   otra: ['Reacción', '💬'],
 };
+/** Lo que se sintió en un clip, sin repetir. */
+export const sentidos = (m: Momento[]): Emocion[] => [...new Set(m.flatMap((x) => (x.emocion && x.emocion !== 'otra' ? [x.emocion] : [])))];
 const TIPO: Record<TipoMomento, string> = { voz: 'Reacción', juego: 'Sonido fuerte del juego', marca: 'Marcado por ti' };
 export const decir = (m: Pick<Momento, 'tipo' | 'emocion'>) => (m.emocion ? EMOCION[m.emocion][0] : TIPO[m.tipo]);
 

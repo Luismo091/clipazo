@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { api } from './api';
 import { aparecer, sinMovimiento } from './efectos';
 import { Foto, useFoto } from './Foto';
-import { Icono, Play } from './Iconos';
+import { EMOCION, Icono, Play, sentidos } from './Iconos';
 import { iluminar } from './Luz';
 import { mejorMomento } from './miniaturas';
 import type { Clip, Logo } from './tipos';
@@ -97,7 +97,7 @@ export function Portada({ clips, logos, quieto, seVa, origen, abrir, verLoMejor 
         {tomas.map((x) => <Toma key={x.ruta} clip={x} activa={x === c} corre={x === c && mueve && !quieto && !sinMovimiento() && seVa !== x.ruta} />)}
       </div>
       <div class="letras" key={c.ruta}>
-        <span class="meta">{logo && <img src={logo.imagen} alt="" />}{c.juego}<i />{hace(c.fecha)}<i />{reloj(c.segundos)}</span>
+        <span class="meta">{logo && <img src={logo.imagen} alt="" />}{c.juego}<i />{hace(c.fecha)}<i />{reloj(c.segundos)}{sentidos(c.momentos).map((e) => <span key={e} class="emoji" title={EMOCION[e][0]}>{EMOCION[e][1]}</span>)}</span>
         <h1>{nombre(c)}</h1>
         <div class="fila">
           <button class="principal" onClick={() => abrir(c)}><Play />Ver clip</button>

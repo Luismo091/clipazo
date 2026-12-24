@@ -7,7 +7,7 @@ import { Segmento } from './Controles';
 import { alInstante, aparecer, conTransicion, useAcomodo } from './efectos';
 import { Emblema } from './Emblema';
 import { useFoto } from './Foto';
-import { Cabeza, FIJADOS, galerias, Galerias } from './Galerias';
+import { Cabeza, galerias, Galerias } from './Galerias';
 import { Fijar, Icono, Marca, Play } from './Iconos';
 import { iluminar } from './Luz';
 import { mejorMomento } from './miniaturas';
@@ -218,7 +218,7 @@ export function Biblioteca(p: Props) {
         logo={p.logos[c.juego]}
         primera={i === 0 && !!galeria}
         tam={enGrande.get(c.ruta) ?? ''}
-        conJuego={!galeria || galeria === FIJADOS}
+        conJuego={!actual || actual.varios}
         abierto={c.ruta === p.abierto && !desdePortada}
         nueva={!!antes && !antes.has(c.ruta)}
         seVa={c.ruta === p.seVa}

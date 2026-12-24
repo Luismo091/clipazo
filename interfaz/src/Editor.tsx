@@ -7,6 +7,7 @@ import { type Cabeza, Linea } from './Linea';
 import { seguir } from './Luz';
 import { Marcagua, yaMarcado } from './Marcagua';
 import { yaHecha } from './miniaturas';
+import { Rotulo } from './Rotulo';
 import type { Ajustes, Clip, Emocion, Formato } from './tipos';
 import { deTuVoz, hace, limitar, mbPorSegundo, nombre, num, peso } from './util';
 
@@ -206,6 +207,7 @@ export function Editor({ clip: c, volver, editarClip, borrar, fallo, exportado, 
   }, []);
 
   const razon = formato === 'completo' ? `${c.ancho} / ${c.alto}` : FORMAS.find((f) => f[0] === formato)![2];
+  const [ancho, alto] = razon.split('/').map(Number);
   const pistas: [string, typeof equipo, (p: typeof equipo) => void][] = [[c.pistas < 3 ? 'Sonido' : 'Equipo', equipo, setEquipo]];
   if (c.pistas >= 3) pistas.push(['Micrófono', micro, setMicro]);
 
@@ -225,7 +227,7 @@ export function Editor({ clip: c, volver, editarClip, borrar, fallo, exportado, 
           <div class="toma" style={{ aspectRatio: razon }}>
             <video ref={video} src={api.video(c.ruta)} poster={yaHecha(c)} preload="auto" muted={mudos} onPlay={() => setCorre(true)} onPause={() => setCorre(false)} onError={() => fallo('No se pudo abrir el video de este clip')} onClick={reproducir} />
             {lleva && <Marcagua de={marca} />}
-            {texto.trim() && <div class="rotulo"><span>{texto}</span></div>}
+            <Rotulo texto={texto} razon={ancho / alto} />
           </div>
         </div>
         <Linea clip={c} {...{ cabeza, ini, fin, corre, busca, reproducir, saltar, corregir }} recorte={(a, b) => { setIni(a); setFin(b); }}><Tira clip={c} /></Linea>

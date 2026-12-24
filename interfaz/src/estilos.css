@@ -335,6 +335,7 @@ kbd { font: inherit; font-size: 13px; line-height: 1; padding: 4px 7px 5px; bord
 .abrir strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; max-width: calc(100% - 30px); font-size: clamp(18px, 4.3cqi, 28px); line-height: 1.22; white-space: normal; }
 .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; margin-bottom: 2px; padding-right: 40px; font-size: 14px; color: #d3d5da; }
 .meta img { width: 20px; height: 20px; border-radius: 5px; object-fit: contain; }
+.meta .emoji { --lado: 20px; --e: transparent; }
 .meta i { width: 4px; height: 4px; border-radius: 50%; background: currentColor; opacity: .7; }
 .base { display: flex; align-items: center; gap: 8px; margin-top: auto; }
 .dura { padding: 3px 8px; border-radius: 6px; background: #0a0c11d9; font-size: 14px; box-shadow: inset 0 0 0 1px #ffffff24; }
@@ -418,8 +419,10 @@ kbd { font: inherit; font-size: 13px; line-height: 1; padding: 4px 7px 5px; bord
 .pantalla { view-transition-name: clip; height: min(440px, 52vw); display: flex; justify-content: center; align-items: center; overflow: hidden; border-radius: 14px; background: #000; box-shadow: 0 0 0 1px #ffffff1f, 0 24px 60px -30px #000; }
 .toma { position: relative; max-width: 100%; max-height: 100%; height: 100%; }
 .toma video { display: block; width: 100%; height: 100%; object-fit: cover; }
-.rotulo { position: absolute; inset: auto 6% 9%; text-align: center; pointer-events: none; }
-.rotulo span { display: inline-block; padding: 4px 14px; background: #000c; color: #fff; font-size: 24px; font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
+.rotulo { position: absolute; inset: 0; container-type: size; pointer-events: none; }
+.rotulo p { position: absolute; inset: auto 0 8%; display: flex; flex-direction: column; align-items: center; margin: 0; font: 700 1em/1.34 Arial, sans-serif; color: #fff; white-space: nowrap; }
+.rotulo.alto p { bottom: 30%; }
+.rotulo span { padding: 0 .17em; background: #000000bf; }
 .linea { padding: 12px 24px 22px; }
 .mandos { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
 .mandos > :first-child { flex: 1 0 120px; }

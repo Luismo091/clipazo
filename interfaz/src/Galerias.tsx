@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { Foto } from './Foto';
-import { Fijar, Icono } from './Iconos';
-import type { Clip, Logo } from './tipos';
+import { EMOCION, Fijar, Icono, sentidos } from './Iconos';
+import type { Clip, Emocion, Logo } from './tipos';
 import { largo, num, peso, puntaje } from './util';
 
 /** Los fijados tienen su propia galería. */
 export const FIJADOS = '*';
+/** También hay una por cada cosa que se sintió, si se repite. */
+const PLURAL: Partial<Record<Emocion, string>> = { risa: 'Risas', grito: 'Gritos', felicidad: 'Celebraciones', sorpresa: 'Sustos', rabia: 'Rabietas' };
+const SE_REPITE = 3;
 /** Más juegos que estos quedan detrás de un botón. */
 const A_LA_VISTA = 8;
 
@@ -15,9 +18,12 @@ export interface Galeria {
   clips: Clip[];
   segundos: number;
   bytes: number;
+  /** Mezcla clips de juegos distintos. */
+  varios: boolean;
 }
 
-const reunir = (id: string, nombre: string, clips: Clip[]): Galeria => ({
+const reunir = (id: string, nombre: string, clips: Clip[], varios = true): Galeria => ({
+  varios,
   id,
   nombre,
   clips,
@@ -25,7 +31,7 @@ const reunir = (id: string, nombre: string, clips: Clip[]): Galeria => ({
   bytes: clips.reduce((s, c) => s + c.bytes, 0),
 });
 
-/** Una por juego, con el que jugaste más recientemente primero. */
+/** Una por juego, con el que jugaste más recientemente primero; después los fijados y las emociones. */
 export function galerias(clips: Clip[]): Galeria[] {
   const grupos = new Map<string, Clip[]>();
   for (const c of clips) {
@@ -34,14 +40,19 @@ export function galerias(clips: Clip[]): Galeria[] {
     else grupos.set(c.juego, [c]);
   }
   const fijados = clips.filter((c) => c.fijado);
-  const lista = [...grupos].map(([juego, l]) => reunir(juego, juego, l));
-  return fijados.length ? [...lista, reunir(FIJADOS, 'Fijados', fijados)] : lista;
+  const lista = [...grupos].map(([juego, l]) => reunir(juego, juego, l, false));
+  if (fijados.length) lista.push(reunir(FIJADOS, 'Fijados', fijados));
+  for (const [e, titulo] of Object.entries(PLURAL)) {
+    const suyos = clips.filter((c) => sentidos(c.momentos).includes(e as Emocion));
+    if (suyos.length >= SE_REPITE) lista.push(reunir(EMOCION[e as Emocion][1], titulo, suyos));
+  }
+  return lista;
 }
 
 const cuantos = (n: number) => `${num(n)} ${n === 1 ? 'clip' : 'clips'}`;
 
 export function Escudo({ g, logo }: { g: Pick<Galeria, 'id' | 'nombre'>; logo?: Logo }) {
-  return <span class="escudo">{logo ? <img src={logo.imagen} alt="" /> : g.id === FIJADOS ? <Fijar on /> : <b>{g.nombre[0]}</b>}</span>;
+  return <span class="escudo">{logo ? <img src={logo.imagen} alt="" /> : g.id === FIJADOS ? <Fijar on /> : <b>{/\p{Emoji_Presentation}/u.test(g.id) ? g.id : g.nombre[0]}</b>}</span>;
 }
 
 function Portal({ g, logo, elegida, abrir }: { g: Galeria; logo?: Logo; elegida: boolean; abrir: () => void }) {

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { api } from './api';
-import { Icono, Play } from './Iconos';
+import { EMOCION, Icono, Play, sentidos } from './Iconos';
 import { mejorMomento } from './miniaturas';
 import type { Clip, Logo } from './tipos';
 import { hace, limitar, nombre } from './util';
@@ -97,7 +97,7 @@ export function Carrete({ clips, logos, cerrar, abrir }: { clips: Clip[]; logos:
       <div class="zona" onClick={alternar} />
       <div class="turnos" aria-hidden="true">{clips.map((x, n) => <i key={x.ruta}>{n < i ? <b class="lleno" /> : n === i && <b key={i} ref={barra} />}</i>)}</div>
       <div class="arriba">
-        <span class="meta">{logos[c.juego] && <img src={logos[c.juego].imagen} alt="" />}{c.juego}<i />{hace(c.fecha)}</span>
+        <span class="meta">{logos[c.juego] && <img src={logos[c.juego].imagen} alt="" />}{c.juego}<i />{hace(c.fecha)}{sentidos(c.momentos).map((e) => <span key={e} class="emoji" title={EMOCION[e][0]}>{EMOCION[e][1]}</span>)}</span>
         <button class="icono" aria-pressed={mudo} aria-label={mudo ? 'Activar el sonido' : 'Silenciar'} title="M" onClick={() => setMudo(!mudo)}><Icono de={mudo ? 'mudo' : 'sonido'} /></button>
         <button class="icono" aria-label="Cerrar" title="Esc" onClick={() => caja.current!.close()}><Icono de="cerrar" /></button>
       </div>
