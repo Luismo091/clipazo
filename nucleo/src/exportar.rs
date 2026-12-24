@@ -187,7 +187,7 @@ mod pruebas {
     #[test]
     fn comparte_a_60_como_maximo() {
         let con = |fps| {
-            let e = Entrada { archivo: "a.mp4", ancho: 1920, alto: 1080, fps, pistas: 3 };
+            let e = Entrada { archivo: "a.mp4", ancho: 1920, alto: 1080, fps, pistas: 3, leer: &[] };
             argumentos(&pedido(), &e, "", "b.mp4", &[], Some(4800)).join(" ")
         };
         assert!(con(120).contains("fps=60,scale=1280:720"));

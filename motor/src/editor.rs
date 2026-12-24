@@ -18,6 +18,9 @@ use windows::Win32::System::Threading::{BELOW_NORMAL_PRIORITY_CLASS, CREATE_NO_W
 /// Más que esto solo hace el edit más lento y pesado.
 const FPS: u32 = 60;
 
+/// La gráfica descomprime, así que más hilos solo gastarían memoria.
+const CON_LA_GRAFICA: &[&str] = &["-threads", "2", "-hwaccel", "d3d11va"];
+
 /// Se prueban en orden; el último funciona en cualquier Windows.
 const CALIDAD: &[&[&str]] = &[
     &["-c:v", "h264_nvenc", "-preset", "p4", "-rc", "vbr", "-cq", "21", "-b:v", "0"],
@@ -62,7 +65,7 @@ fn texto(p: &Path) -> Result<&str> {
 }
 
 fn entrada<'a>(clip: &'a Path, f: &Ficha) -> Result<Entrada<'a>> {
-    Ok(Entrada { archivo: texto(clip)?, ancho: f.ancho, alto: f.alto, fps: f.fps, pistas: f.pistas })
+    Ok(Entrada { archivo: texto(clip)?, ancho: f.ancho, alto: f.alto, fps: f.fps, pistas: f.pistas, leer: &[] })
 }
 
 /// Un nombre que todavía no existe: nunca se pisa un archivo.
@@ -126,7 +129,9 @@ pub fn editar(clip: &Path, a: &Edicion, marca: &MarcaDeAgua) -> Result<PathBuf> 
     terminar(&salida, |p| {
         let p = texto(p)?;
         con_alguno(CALIDAD, None, |c| {
-            let args = argumentos(&plan, &e, &o, p, c);
+            // El último intento no le pide nada a la gráfica.
+            let leer = if CALIDAD.last() == Some(&c) { &[] } else { CON_LA_GRAFICA };
+            let args = argumentos(&plan, &Entrada { leer, ..e }, &o, p, c);
             match &sello {
                 Some(s) => s.poner(args, Some((plan.duracion() - 0.35).max(0.0))),
                 None => args,

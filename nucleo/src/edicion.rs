@@ -161,6 +161,8 @@ pub struct Entrada<'a> {
     pub fps: u32,
     /// 3 = mezcla, juego y micrófono; 1 = solo mezcla.
     pub pistas: u32,
+    /// Lo que ffmpeg necesita para leer el video con la tarjeta gráfica. Vacío: lo lee el procesador.
+    pub leer: &'a [&'a str],
 }
 
 /// Argumentos completos para ffmpeg.
@@ -171,9 +173,9 @@ pub fn argumentos(plan: &Plan, e: &Entrada, o: &Opciones, salida: &str, codifica
     let mut args: Vec<String> = ["-hide_banner", "-loglevel", "error", "-y"].map(String::from).to_vec();
 
     for (i, t) in plan.tramos.iter().enumerate() {
-        // Cada tramo se abre por separado: lo que se corta ni siquiera se descomprime. La gráfica hace
-        // el trabajo, así que más hilos solo gastarían memoria.
-        args.extend(["-threads", "2", "-hwaccel", "d3d11va", "-ss", &format!("{:.3}", t.ini), "-t", &format!("{:.3}", t.fin - t.ini), "-i", e.archivo].map(String::from));
+        // Cada tramo se abre por separado: lo que se corta ni siquiera se descomprime.
+        args.extend(e.leer.iter().map(|a| a.to_string()));
+        args.extend(["-ss", &format!("{:.3}", t.ini), "-t", &format!("{:.3}", t.fin - t.ini), "-i", e.archivo].map(String::from));
         let Some(c) = t.lenta else {
             f += &format!("[{i}:v]null[v{i}];");
             for a in fuentes {
