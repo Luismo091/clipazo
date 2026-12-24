@@ -30,11 +30,14 @@ let clips: Clip[] = [
     fijado: true,
     automatico: true,
     momentos: [
-      { t: 9, tipo: 'voz', fuerza: 0.7 },
+      { t: 5.2, tipo: 'voz', fuerza: 0.45, emocion: 'sorpresa' },
       { t: 14, tipo: 'juego', fuerza: 0.4 },
-      { t: 21, tipo: 'voz', fuerza: 0.95 },
+      { t: 14.6, tipo: 'voz', fuerza: 0.7, emocion: 'otra' },
+      { t: 21, tipo: 'voz', fuerza: 0.95, emocion: 'felicidad' },
+      { t: 21.9, tipo: 'voz', fuerza: 0.4, emocion: 'risa' },
+      { t: 26.5, tipo: 'voz', fuerza: 0.8, emocion: 'grito' },
     ],
-    onda: onda(1, [0.31, 0.71]),
+    onda: onda(1, [0.18, 0.49, 0.71, 0.74, 0.89]),
   }),
   clip(2, 'Fortnite', '', 0.5, 20, { momentos: [{ t: 11, tipo: 'marca', fuerza: 1 }], onda: onda(2, []) }),
   clip(3, 'Fortnite', 'Edit', 26, 14, { pistas: 1, ancho: 1080, alto: 1920 }),
@@ -80,8 +83,8 @@ export const muestra: Api = {
       exe: jugando() ? 'VALORANT-Win64-Shipping.exe' : null,
       voz: location.search.includes('aprende') ? 0.4 : 1,
       momentos: jugando()
-        ? ([[0, 'voz', 0.9], [37, 'juego', 0.5], [52, 'marca', 1], [80, 'voz', 0.45]] as const)
-            .map(([d, tipo, fuerza]) => ({ id: d, tipo, fuerza, hace: ((Date.now() - nacio) / 1000 + d) % 120 }))
+        ? ([[0, 'voz', 0.9, 'grito'], [37, 'juego', 0.5], [52, 'marca', 1], [66, 'voz', 0.4, 'risa'], [80, 'voz', 0.45, 'sorpresa']] as const)
+            .map(([d, tipo, fuerza, emocion]) => ({ id: d, tipo, fuerza, emocion, hace: ((Date.now() - nacio) / 1000 + d) % 120 }))
             .filter((m) => m.hace < ajustes.captura.memoria)
         : [],
       codificador: jugando() ? 'NVIDIA GeForce RTX 4050 Laptop GPU' : '',
@@ -128,9 +131,14 @@ export const muestra: Api = {
     return e.ruta;
   },
   copiar: () => espera(120).then(() => {}),
+  corregir: async (ruta, t, emocion) => {
+    const c = buscar(ruta);
+    c.momentos = c.momentos.filter((m) => emocion || m.t !== t).map((m) => (m.t === t ? { ...m, tipo: m.tipo === 'juego' ? 'marca' : m.tipo, emocion: emocion! } : m));
+    return structuredClone(c);
+  },
   analizar: async (ruta) => {
     await espera(700);
-    return Object.assign(buscar(ruta), { onda: onda(5, [0.4]), momentos: [{ t: buscar(ruta).segundos * 0.4, tipo: 'voz', fuerza: 0.8 }] });
+    return Object.assign(buscar(ruta), { onda: onda(5, [0.4]), momentos: [{ t: buscar(ruta).segundos * 0.4, tipo: 'voz', fuerza: 0.8, emocion: 'grito' }] });
   },
   programas: async () => [
     { exe: 'chrome.exe', titulo: 'Guía de Astra - Google Chrome', juego: null },

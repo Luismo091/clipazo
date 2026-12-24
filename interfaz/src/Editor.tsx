@@ -2,12 +2,12 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { api } from './api';
 import { BotonCompartir, type Que, type Tarea } from './Compartir';
 import { Rango } from './Controles';
-import { Fijar, Icono, Marca, MOMENTO, Play, Visto } from './Iconos';
+import { Fijar, Icono, Visto } from './Iconos';
+import { type Cabeza, Linea } from './Linea';
 import { seguir } from './Luz';
 import { yaHecha } from './miniaturas';
-import { Onda } from './Onda';
-import type { Clip, Formato } from './tipos';
-import { deTuVoz, fino, hace, limitar, mbPorSegundo, nombre, num, peso, reloj } from './util';
+import type { Clip, Emocion, Formato } from './tipos';
+import { deTuVoz, hace, limitar, mbPorSegundo, nombre, num, peso } from './util';
 
 interface Props {
   clip: Clip;
@@ -25,49 +25,15 @@ interface Props {
 
 const FORMAS: [Formato, string, string][] = [['completo', 'Completo', '16 / 9'], ['vertical', 'Vertical', '9 / 16'], ['cuadrado', 'Cuadrado', '1 / 1']];
 
-/** Dibuja ocho cuadros del clip con un solo video oculto. */
-function Tira({ clip }: { clip: Clip }) {
-  const ref = useRef<HTMLCanvasElement>(null);
-  useEffect(() => {
-    const lienzo = ref.current!;
-    const c = lienzo.getContext('2d')!;
-    const v = document.createElement('video');
-    let vivo = true;
-    v.muted = true;
-    v.preload = 'auto';
-    v.src = api.video(clip.ruta);
-    const ir = (t: number) => new Promise<void>((r) => {
-      v.onseeked = () => r();
-      v.currentTime = t;
-    });
-    v.onloadeddata = async () => {
-      const w = lienzo.width / 8;
-      const h = lienzo.height;
-      for (let i = 0; i < 8 && vivo; i++) {
-        await ir(((i + 0.5) * v.duration) / 8);
-        if (!vivo) return;
-        const e = Math.max(w / v.videoWidth, h / v.videoHeight);
-        const [a, b] = [w / e, h / e];
-        c.drawImage(v, (v.videoWidth - a) / 2, (v.videoHeight - b) / 2, a, b, i * w, 0, w, h);
-      }
-      if (vivo) v.removeAttribute('src');
-    };
-    return () => {
-      vivo = false;
-      v.removeAttribute('src');
-      v.load();
-    };
-  }, [clip.ruta]);
-  return <canvas ref={ref} width={1200} height={96} aria-hidden="true" />;
-}
-
 export function Editor({ clip: c, volver, editarClip, borrar, fallo, exportado, abrirEdit, limite, tarea, compartir, analizado }: Props) {
   const seg = c.segundos;
   const video = useRef<HTMLVideoElement>(null);
   const [titulo, setTitulo] = useState(c.titulo);
   const [ini, setIni] = useState(0);
   const [fin, setFin] = useState(seg);
-  const [pos, setPos] = useState(0);
+  const cabeza = useRef<Cabeza>({ t: 0, pintar: () => {} }).current;
+  /** Un salto que espera a que termine el anterior. */
+  const pedido = useRef<number | undefined>(undefined);
   const [corre, setCorre] = useState(false);
   const [formato, setFormato] = useState<Formato>('completo');
   const [texto, setTexto] = useState('');
@@ -78,9 +44,9 @@ export function Editor({ clip: c, volver, editarClip, borrar, fallo, exportado, 
   const [listo, setListo] = useState(false);
   const [busca, setBusca] = useState(false);
 
-  // Los clips anteriores a la línea de sonido la reciben la primera vez que se abren.
+  // Los clips anteriores a la línea de sonido, o a las emociones, las reciben al abrirse.
   useEffect(() => {
-    if (c.onda || c.pistas < 3) return;
+    if (c.pistas < 3 || (c.onda && !c.momentos.some((m) => m.tipo === 'voz' && !m.emocion))) return;
     setBusca(true);
     api.analizar(c.ruta).then((d) => analizado(c.ruta, d)).catch(() => {}).finally(() => setBusca(false));
   }, []);
@@ -92,8 +58,14 @@ export function Editor({ clip: c, volver, editarClip, borrar, fallo, exportado, 
   useEffect(() => {
     const v = video.current!;
     const apagar = seguir(v);
+    const llego = () => {
+      if (pedido.current !== undefined) v.currentTime = pedido.current;
+      pedido.current = undefined;
+    };
+    v.addEventListener('seeked', llego);
     return () => {
       apagar();
+      v.removeEventListener('seeked', llego);
       v.removeAttribute('src');
       v.load();
     };
@@ -105,12 +77,10 @@ export function Editor({ clip: c, volver, editarClip, borrar, fallo, exportado, 
     const paso = () => {
       const v = video.current;
       if (!v) return;
-      if (v.currentTime >= fin) {
-        v.pause();
-        setPos(fin);
-        return;
-      }
-      setPos(v.currentTime);
+      const t = pedido.current ?? v.currentTime;
+      if (t >= fin) v.pause();
+      cabeza.pintar(Math.min(t, fin));
+      if (t >= fin) return;
       id = requestAnimationFrame(paso);
     };
     id = requestAnimationFrame(paso);
@@ -119,21 +89,23 @@ export function Editor({ clip: c, volver, editarClip, borrar, fallo, exportado, 
 
   const saltar = (t: number) => {
     const v = limitar(t, 0, seg);
-    setPos(v);
-    video.current!.currentTime = v;
+    cabeza.pintar(v);
+    // Al arrastrar llegan más saltos de los que el video alcanza a mostrar: solo cuenta el último.
+    if (video.current!.seeking) pedido.current = v;
+    else video.current!.currentTime = v;
   };
   const reproducir = () => {
     const v = video.current!;
     if (!v.paused) return v.pause();
-    if (pos >= fin - 0.05 || pos < ini) saltar(ini);
+    if (cabeza.t >= fin - 0.05 || cabeza.t < ini) saltar(ini);
     v.play().catch(fallo);
   };
-  const recortar = () => {
-    const t = deTuVoz(c).map((m) => m.t);
-    const a = Math.max(0, Math.min(...t) - 3);
-    setIni(a);
-    setFin(Math.min(seg, Math.max(...t) + 3));
-    saltar(a);
+  const corregir = (t: number, emocion: Emocion | null) => void api.corregir(c.ruta, t, emocion).then((d) => analizado(c.ruta, d)).catch(fallo);
+  /** Al momento anterior o al siguiente, un segundo antes para verlo llegar. */
+  const irAMomento = (lado: 1 | -1) => {
+    const t = deTuVoz(c).map((m) => Math.max(0, m.t - 1));
+    const a = lado > 0 ? t.find((x) => x > cabeza.t + 0.05) : t.findLast((x) => x < cabeza.t - 0.4);
+    if (a !== undefined) saltar(a);
   };
   const mudos = equipo.mudo && (c.pistas < 3 || micro.mudo);
   const vol = (p: typeof equipo) => (p.mudo ? 0 : p.vol / 100);
@@ -163,18 +135,21 @@ export function Editor({ clip: c, volver, editarClip, borrar, fallo, exportado, 
     const escribe = en instanceof HTMLInputElement && en.type !== 'range';
     if (escribe || e.ctrlKey || e.altKey || e.metaKey) return;
     // Un control enfocado conserva sus propias teclas.
-    if (en instanceof HTMLInputElement && e.key.startsWith('Arrow')) return;
+    if (en instanceof HTMLInputElement && !en.matches('.pos') && e.key.startsWith('Arrow')) return;
+    if (document.querySelector(':popover-open')) return;
     if (en instanceof HTMLButtonElement && (e.key === ' ' || e.key === 'Enter')) return;
     const paso = e.shiftKey ? 1 : 5;
     const hacer: Record<string, () => void> = {
       ' ': reproducir,
       k: reproducir,
-      ArrowLeft: () => saltar(pos - paso),
-      ArrowRight: () => saltar(pos + paso),
-      ',': () => saltar(pos - 1 / c.fps),
-      '.': () => saltar(pos + 1 / c.fps),
-      i: () => setIni(limitar(pos, 0, fin - 1)),
-      o: () => setFin(limitar(pos, ini + 1, seg)),
+      ArrowLeft: () => saltar(cabeza.t - paso),
+      ArrowRight: () => saltar(cabeza.t + paso),
+      ArrowUp: () => irAMomento(-1),
+      ArrowDown: () => irAMomento(1),
+      ',': () => saltar(cabeza.t - 1 / c.fps),
+      '.': () => saltar(cabeza.t + 1 / c.fps),
+      i: () => setIni(limitar(cabeza.t, 0, fin - 1)),
+      o: () => setFin(limitar(cabeza.t, ini + 1, seg)),
       Delete: () => !ocupado && borrar(),
       Escape: volver,
     };
@@ -189,8 +164,6 @@ export function Editor({ clip: c, volver, editarClip, borrar, fallo, exportado, 
     return () => removeEventListener('keydown', oir);
   }, []);
 
-  const pc = (t: number) => `${(t / seg) * 100}%`;
-  const salto = [1, 2, 5, 10, 15, 30, 60].find((n) => seg / n <= 7) ?? 120;
   const razon = formato === 'completo' ? `${c.ancho} / ${c.alto}` : FORMAS.find((f) => f[0] === formato)![2];
   const pistas: [string, typeof equipo, (p: typeof equipo) => void][] = [[c.pistas < 3 ? 'Sonido' : 'Equipo', equipo, setEquipo]];
   if (c.pistas >= 3) pistas.push(['Micrófono', micro, setMicro]);
@@ -213,43 +186,7 @@ export function Editor({ clip: c, volver, editarClip, borrar, fallo, exportado, 
             {texto.trim() && <div class="rotulo"><span>{texto}</span></div>}
           </div>
         </div>
-        <section class="panel linea" aria-label="Línea de tiempo">
-          <div class="mandos">
-            <span><strong>{fino(pos)}</strong> <span class="sua">de {fino(seg)}</span></span>
-            <div class="fila">
-              <button class="borde" aria-label="Retroceder 5 segundos" title="Flecha izquierda" onClick={() => saltar(pos - 5)}>−5 s</button>
-              <button class="play" aria-label={corre ? 'Pausar' : 'Reproducir'} title="Espacio" onClick={reproducir}><Play corre={corre} /></button>
-              <button class="borde" aria-label="Avanzar 5 segundos" title="Flecha derecha" onClick={() => saltar(pos + 5)}>+5 s</button>
-            </div>
-            <div>{c.momentos.length > 0 && <button class="borde" onClick={recortar}><Icono de="tijera" lado={18} />Recortar jugada</button>}</div>
-          </div>
-          <div class="pista">
-            <div class="regla">
-              {Array.from({ length: Math.floor(seg / salto) + 1 }, (_, i) => <span key={i} aria-hidden="true" style={{ left: pc(i * salto) }}>{reloj(i * salto)}</span>)}
-              <input class="pos" type="range" aria-label="Posición" min={0} max={seg} step={0.1} value={pos} onInput={(e) => saltar(+e.currentTarget.value)} />
-            </div>
-            {c.momentos.length > 0 && (
-              <div class="marcas">
-                {c.momentos.map((m, i) => <button key={i} style={{ left: pc(m.t) }} class={`m-${m.tipo}`} title={`${MOMENTO[m.tipo][0]}, ${reloj(m.t)}`} aria-label={`${MOMENTO[m.tipo][0]} en ${reloj(m.t)}`} onClick={() => saltar(Math.max(0, m.t - 1))}><Marca tipo={m.tipo} /></button>)}
-              </div>
-            )}
-            {c.onda ? (
-              <div class="sonido">
-                <Onda de={c.onda} />
-                {deTuVoz(c).map((m, i) => <i key={i} style={{ left: pc(Math.max(0, m.t - 0.6)), width: pc(2.2), '--f': m.fuerza }} />)}
-              </div>
-            ) : busca && <div class="sonido busca"><span>Buscando tus reacciones…</span></div>}
-            <div class="tira">
-              <Tira clip={c} />
-              <div class="fuera" style={{ left: 0, width: pc(ini) }} />
-              <div class="fuera" style={{ right: 0, left: pc(fin) }} />
-              <div class="dentro" style={{ left: pc(ini), width: pc(dura) }} />
-              <input class="rec" type="range" aria-label="Inicio del recorte" min={0} max={seg} step={0.1} value={ini} onInput={(e) => { const v = Math.max(0, Math.min(+e.currentTarget.value, fin - 1)); e.currentTarget.value = String(v); setIni(v); saltar(v); }} />
-              <input class="rec" type="range" aria-label="Final del recorte" min={0} max={seg} step={0.1} value={fin} onInput={(e) => { const v = Math.min(seg, Math.max(+e.currentTarget.value, ini + 1)); e.currentTarget.value = String(v); setFin(v); saltar(v); }} />
-            </div>
-            <div class="cabeza" style={{ left: pc(pos) }} />
-          </div>
-        </section>
+        <Linea clip={c} {...{ cabeza, ini, fin, corre, busca, reproducir, saltar, corregir }} recorte={(a, b) => { setIni(a); setFin(b); }} />
       </div>
 
       <aside class="panel col">

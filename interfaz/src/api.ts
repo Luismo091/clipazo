@@ -24,6 +24,7 @@ const real: Api = {
   crearEdit: (ruta) => invoke('crear_edit', { ruta }),
   copiar: (ruta) => invoke('copiar', { ruta }),
   analizar: (ruta) => invoke('analizar', { ruta }),
+  corregir: (ruta, t, emocion) => invoke('corregir', { ruta, t, emocion }),
   programas: () => invoke('programas'),
   abrirCarpeta: () => invoke('abrir_carpeta'),
   mostrarArchivo: (ruta) => invoke('mostrar_archivo', { ruta }),

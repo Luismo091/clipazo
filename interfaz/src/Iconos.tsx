@@ -1,4 +1,4 @@
-import type { TipoMomento } from './tipos';
+import type { Emocion, Momento, TipoMomento } from './tipos';
 
 const TRAZOS = {
   volver: 'M17 10H4M9 4L3.5 10L9 16',
@@ -40,12 +40,22 @@ export const Play = ({ corre = false }: { corre?: boolean }) => (
   <svg class={`play-ico ${corre ? 'corre' : ''}`} width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path /></svg>
 );
 
-export const MOMENTO: Record<TipoMomento, [string, string]> = {
-  voz: ['Reacción de voz', 'M6 7H20V16H13L9 20V16H6Z'],
-  juego: ['Sonido fuerte del juego', 'M13 5L15.3 10.2L21 10.8L16.7 14.5L18 20L13 17.1L8 20L9.3 14.5L5 10.8L10.7 10.2Z'],
-  marca: ['Marcado por ti', 'M8.5 6H17.5V20L13 16.5L8.5 20Z'],
+/** Cómo se dice y cómo se dibuja cada emoción. */
+export const EMOCION: Record<Emocion, [string, string]> = {
+  grito: ['Grito', '😱'],
+  risa: ['Risa', '😂'],
+  felicidad: ['Felicidad', '🥳'],
+  sorpresa: ['Sorpresa', '🤯'],
+  rabia: ['Rabia', '😡'],
+  otra: ['Reacción', '💬'],
 };
+const TIPO: Record<TipoMomento, string> = { voz: 'Reacción', juego: 'Sonido fuerte del juego', marca: 'Marcado por ti' };
+export const decir = (m: Pick<Momento, 'tipo' | 'emocion'>) => (m.emocion ? EMOCION[m.emocion][0] : TIPO[m.tipo]);
 
-export const Marca = ({ tipo, lado = 26 }: { tipo: TipoMomento; lado?: number }) => (
-  <svg class="marca-ico" width={lado} height={lado} viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="12" /><path d={MOMENTO[tipo][1]} /></svg>
-);
+/** Un momento de la línea: el emoji de lo que sentiste, tu estrella o el ruido del juego. */
+export const Marca = ({ tipo, emocion, lado = 26 }: { tipo: TipoMomento; emocion?: Emocion; lado?: number }) =>
+  tipo === 'juego' && !emocion ? (
+    <svg class="marca-ico" width={lado} height={lado} viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="12" /><path d="M13 5L15.3 10.2L21 10.8L16.7 14.5L18 20L13 17.1L8 20L9.3 14.5L5 10.8L10.7 10.2Z" /></svg>
+  ) : (
+    <span class={`marca-ico emoji e-${emocion ?? tipo}`} style={{ '--lado': `${lado}px` }} aria-hidden="true">{emocion ? EMOCION[emocion][1] : tipo === 'marca' ? '⭐' : '💬'}</span>
+  );

@@ -1,5 +1,12 @@
 export type Formato = 'completo' | 'vertical' | 'cuadrado';
 export type TipoMomento = 'voz' | 'juego' | 'marca';
+export type Emocion = 'grito' | 'risa' | 'felicidad' | 'sorpresa' | 'rabia' | 'otra';
+export interface Momento {
+  t: number;
+  tipo: TipoMomento;
+  fuerza: number;
+  emocion?: Emocion;
+}
 
 export interface Clip {
   ruta: string;
@@ -16,7 +23,7 @@ export interface Clip {
   alto: number;
   fps: number;
   pistas: number;
-  momentos: { t: number; tipo: TipoMomento; fuerza: number }[];
+  momentos: Momento[];
   /** Volumen del juego y de la voz: 240 puntos, de `0` a `z`. */
   onda?: { juego: string; voz: string };
 }
@@ -59,7 +66,7 @@ export interface Estado {
   juego: string | null;
   exe: string | null;
   /** Reacciones que siguen en la cinta; `hace` está en segundos. */
-  momentos: { id: number; hace: number; tipo: TipoMomento; fuerza: number }[];
+  momentos: { id: number; hace: number; tipo: TipoMomento; fuerza: number; emocion?: Emocion }[];
   /** Cuánto conoce tu voz, de 0 a 1. Nada con el micrófono apagado. */
   voz: number | null;
   /** Quién comprime el video. */
@@ -133,6 +140,8 @@ export interface Api {
   crearEdit(ruta: string): Promise<string>;
   copiar(ruta: string): Promise<void>;
   analizar(ruta: string): Promise<Pick<Clip, 'momentos' | 'onda'>>;
+  /** Cambia la emoción del momento que está en `t`. Sin emoción, lo quita. */
+  corregir(ruta: string, t: number, emocion: Emocion | null): Promise<Pick<Clip, 'momentos' | 'onda'>>;
   programas(): Promise<Programa[]>;
   abrirCarpeta(): Promise<void>;
   mostrarArchivo(ruta: string): Promise<void>;
